@@ -72,10 +72,10 @@ node dist/local.mjs
 | [media/PAINTINGS.md](media/PAINTINGS.md) | 38 张原图、分组、参考来源及 ImageGen 提示词 |
 | [catalogue.js](catalogue.js) | 发展牌与人物牌的固定目录，游戏和图鉴使用同一份 |
 | [VERIFICATION.md](VERIFICATION.md) | 检查记录和接入范围 |
-| [dist/local.mjs](dist/local.mjs) | 自带规则和依赖的本机试玩服务，需保留同包其他文件 |
-| [dist/release.json](dist/release.json) | NanTrippleOne format 1 自定义规则包，含三份前端文件、单次 ESM 规则程序及签名覆盖的资源清单，配合 dist/resources 使用 |
-| [dist/contract.json](dist/contract.json) | SDK v1 实际动作、玩家视图、人数的 JSON Schema |
+| `dist/local.mjs` | 自带规则和依赖的本机试玩服务，需保留同包其他文件 |
+| `dist/release.json` | NanTrippleOne format 1 自定义规则包，含三份前端文件、单次 ESM 规则程序及签名覆盖的资源清单，配合 dist/resources 使用 |
+| `dist/contract.json` | SDK v1 实际动作、玩家视图、人数的 JSON Schema |
 
 驱动 `gem-ateliers-v3` 的权威入口是 worker.js。runtime.js 处理 setup、act、project，按观众和实际席位顺序返回投影。服务器在本局状态中保留牌堆和手牌。actions 包括 collect、draw、reserve、purchase、claim。claim 仅用于回合末同时满足多位人物时作选择。积分按实际席位顺序返回。客户端通过 SDK 的 MessageChannel 提交带 window 和唯一 commandId 的动作。结果未知时先查回执，必要时原号重试。控制权丢失、断线或结算后禁止行动。
 
-构建与签名分开执行。正式提交使用本游戏原有签名身份，每个版本独立安装。旧局继续使用原版本，未向新规则迁移。
+构建与签名分开执行。正式提交使用本游戏原有签名身份，每个新版本分别暂存和预检。维护截止前原局可重连，到期回原好友房。新版本开放后重新选桌，不迁移旧局。
