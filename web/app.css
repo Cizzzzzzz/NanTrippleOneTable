@@ -355,6 +355,25 @@ em {
 .cover .art {
   transition: transform 0.35s;
 }
+.cover.illustrated {
+  container-type: inline-size;
+  background: #19160e;
+}
+.cover.illustrated::after {
+  content: none;
+}
+.cover img.art {
+  object-fit: cover;
+}
+@container (max-width: 300px) {
+  .cover.illustrated .badge {
+    top: 8px;
+    left: 8px;
+    padding: 3px 6px;
+    gap: 3px;
+    font-size: 11px;
+  }
+}
 .game:hover .art {
   transform: scale(1.045);
 }

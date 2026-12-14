@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, copyFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
@@ -9,6 +9,25 @@ import { platform } from '../server/app.js'
 import { bind, installSigned } from '../server/packages.js'
 import { release } from '../server/catalog.js'
 import { buildResources, validatePack, fileKey, resourceView } from '../sdk/resource-pack.mjs'
+
+test('lobby cover uses the approved WebP by content hash and supports immutable caching', async (t) => {
+  const app = platform({ path: ':memory:', port: 14783, gamePort: 14784 })
+  await app.start()
+  t.after(() => app.close())
+  const art = readFileSync('web/covers/gem-ateliers.webp')
+  const key = createHash('sha256').update(art).digest('hex') + '.webp'
+  const path = '/covers/' + key
+  assert.ok(readFileSync('dist/app.js', 'utf8').includes(path))
+  const res = await fetch(app.origin + path)
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'image/webp')
+  assert.match(res.headers.get('cache-control'), /immutable/)
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()), art)
+  const cached = await fetch(app.origin + path, { headers: { 'If-None-Match': res.headers.get('etag') } })
+  assert.equal(cached.status, 304)
+  assert.equal((await fetch(app.origin + '/covers/gem-ateliers.webp')).status, 404)
+  assert.equal((await fetch(app.origin + '/covers/' + '0'.repeat(64) + '.webp')).status, 404)
+})
 
 test('resource pack rejects duplicates, unsafe logical names, hidden active formats, startup and byte overages', () => {
   const entry = { path: 'boot/card.webp', bytes: 456, sha256: 'a'.repeat(64) }

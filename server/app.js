@@ -1,6 +1,7 @@
 import { resourceView, sendResource, route as resourceRoute, immutable } from '../sdk/resource-pack.mjs'
 import { createServer } from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { ZodError } from 'zod'
@@ -145,6 +146,12 @@ export function platform({
     )
     if (pathname === '/' || isPlay) return asset(res, 'web/index.html')
     if (['/app.js', '/app.css', '/icons.svg'].includes(pathname)) return asset(res, 'dist' + pathname)
+    const cover = /^\/covers\/([a-f0-9]{64}\.webp)$/.exec(pathname)
+    if (cover) {
+      const dir = join(root, 'dist/covers')
+      const file = await stat(join(dir, cover[1])).catch(() => null)
+      return sendResource(req, res, dir, cover[1], file?.size)
+    }
     if (pathname === '/openapi.json') {
       const spec = JSON.parse(readFileSync(join(root, 'docs/openapi.json'), 'utf8'))
       for (const t of templates(db)) {

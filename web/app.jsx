@@ -5,6 +5,20 @@ import { Art } from './art.jsx'
 import { Play } from './play.jsx'
 import './app.css'
 
+const covers = new Map(__COVER_URLS__)
+function GameCover({ game }) {
+  const src = covers.get(game.id)
+  return (
+    <div class={'cover ' + (src ? 'illustrated' : game.theme || 'cubes')}>
+      {src ? <img class="art" src={src} alt="" loading="lazy" decoding="async" /> : <Art kind={game.theme} />}
+      <span class="badge">
+        <Icon i="users" size={16} />
+        {count(game)}
+      </span>
+    </div>
+  )
+}
+
 function Icon({ i, size = 20 }) {
   return (
     <svg width={size} height={size} aria-hidden="true">
@@ -514,13 +528,7 @@ function Home({ r, owner, data, open, protect, choose, run }) {
                 : choose(g)
             }
           >
-            <div class={'cover ' + (g.theme || 'cubes')}>
-              <Art kind={g.theme} />
-              <span class="badge">
-                <Icon i="users" size={16} />
-                {count(g)}
-              </span>
-            </div>
+            <GameCover game={g} />
             <div class="info">
               <div class="line">
                 <h3>{g.name}</h3>
