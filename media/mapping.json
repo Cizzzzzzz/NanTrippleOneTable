@@ -1,0 +1,8 @@
+{
+  "gems": ["diamond.svg", "6_8.png", "9_6.png", "9_1.png", "birthstone_onyx_01.svg", "gold_bar.svg"],
+  "chips": ["White", "BlueWhite", "GreenWhite", "RedWhite", "BlackWhite"],
+  "decks": ["green", "blue", "red"],
+  "avatars": {"0":436896,"1":437322,"2":435581,"3":436489},
+  "paintings": {},
+  "cards": {}
+}

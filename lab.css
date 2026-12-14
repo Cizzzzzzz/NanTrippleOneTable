@@ -1,0 +1,16 @@
+*{box-sizing:border-box}
+body{margin:0;background:#151a15;color:#e2d3b5;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+iframe{border:0;position:absolute;inset:0;width:100%;height:calc(100dvh - 26px)}
+footer{height:26px;display:flex;align-items:center;justify-content:center;position:fixed;bottom:0;width:100%;font-size:12px;gap:22px;background:#16150fee;color:#aba58f}
+footer button{cursor:pointer;background:none;border:none;padding:0;color:#e5c78c;font:inherit}
+main{margin:7vh auto;max-width:490px;background:#101d18ed;border:1px solid #917655;padding:26px 30px;border-radius:12px}
+body:has(main:not([hidden])){background:linear-gradient(#14100c80,#110d09a0),url(media/wood.jpg) center/cover fixed;min-height:90dvh}
+h1,h2{font-family:serif;color:#f2d597;margin:.25em 0}small{letter-spacing:.24em}
+main button,a,select{display:inline-block;background:#303d31;padding:10px 15px;border:1px solid #9a8154;border-radius:6px;font:inherit;font-size:14px;color:#f5dcab;margin:8px 10px 5px 0;cursor:pointer;text-decoration:none}
+#resume{color:#1a211d;background:#e8c580}p{color:#ccc7b9;font-size:14px}hr{border:0;border-bottom:1px solid #82714d;margin:22px 0}
+@media(max-width:520px){main{margin:4vw;padding:18px}footer{gap:12px;font-size:11px}}
+footer [hidden]{display:none}
+footer a{background:transparent;display:inline;padding:0;text-decoration:none;border:0;color:#f2ce87;margin:0;font:inherit}
+footer a:hover,footer button:hover{text-decoration:underline}
+#again{color:#ffdf9f;font-weight:700}
+@media(max-width:430px){footer{gap:10px}footer span{white-space:nowrap;max-width:46vw;overflow:hidden;text-overflow:ellipsis}footer button,footer a{flex-shrink:0}}

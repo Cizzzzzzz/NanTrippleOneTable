@@ -1,0 +1,10 @@
+{
+ "id":"gem-ateliers",
+ "name":"宝石牌桌",
+ "version":"2.2.0",
+ "driver":"gem-ateliers-v2",
+ "sdk":1,
+ "theme":"cards",
+ "description":"收集宝石，预留并购买 60 张独立商贸牌，获得永久减免与人物声望。2–4 人轮流行动，默认 12 轮结算。",
+ "genre":"策略桌游"
+}
