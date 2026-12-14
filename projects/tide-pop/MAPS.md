@@ -15,7 +15,7 @@
 
 ## 地图目录
 
-![20 张原创地图预览](output/playwright/atlas.png)
+运行本项目的选图验收脚本后，可在 `output/playwright/atlas.png` 查看 20 张地图的预览。
 
 | 编号 | 地图 | 走位建议 |
 |---|---|---|

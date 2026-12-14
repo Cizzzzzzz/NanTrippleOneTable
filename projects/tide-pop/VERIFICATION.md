@@ -12,7 +12,7 @@
 | 交付文件 | dist/release.json，583068 字节，format 1，未签名 |
 | SHA-256 | 65cac420887d459bb50bf18d817398e1cf0bf9438fbc5b2c1ec5559cc89d71e8 |
 
-本地目标 ID 在生成工程前选定，已检查 4310 公开目录和版本契约。该大厅未安装该版本。公开发现接口未声明 resources，游戏使用代码绘图和音效，不需要加载额外资源。平台维护者没有在本次任务中分配正式 ID 或绑定公钥。
+网站工程位置为 `projects/tide-pop/`。本包不使用媒体清单。目标大厅的协议、资源能力和维护流程按 `/.well-known/nan-platform.json` 核对，正式开放状态查 `/api/v1/games/status`。以下仅记录独立试玩与构建，不代表已签名或上线。
 
 ## 可复现检查
 
@@ -31,9 +31,7 @@
 | scripts/sdk-fixture.pw | 模拟网站宿主，不带本机预览标记。实测 SDK 消息桥、座位 2 与 4、完整局内 ID、头像 0、超时查询原命令回执、控制权转移、旁观禁用和 back |
 | scripts/mobile.pw | 模拟触屏点击头像、移动、放弹、避开水浪、拾取。检查 320、375、390、412、800、844、1024 像素宽度下的操作区 |
 
-[选图面板](output/playwright/atlas.png) · [手机选图](output/playwright/map-mobile-list.png) · [双月星港传送](output/playwright/warp.png) · [齿轮车间](output/playwright/stage-8.png) · [星环终点](output/playwright/stage-20.png)
- 
-[原版桌面](output/playwright/desktop.png) · [手机](output/playwright/phone-play.png) · [双人水浪](output/playwright/splash.png) · [四人同步](output/playwright/four.png) · [模拟身份](output/playwright/sdk-fixture.png) · [结算](output/playwright/result.png)
+上述本机验收的截图由对应脚本生成，位于本项目的 `output/playwright/`，不随源码交付。
 
 ## 仍待网站联调
 
