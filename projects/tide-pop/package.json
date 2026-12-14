@@ -1,6 +1,6 @@
 {
   "name": "nan-tide-pop",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,7 +12,7 @@
     "build": "node build.js",
     "start": "node preview.js",
     "lan": "npm run build && node preview.js --lan",
-    "check": "node scripts/check.mjs . tide-pop release",
+    "check": "node scripts/check.mjs . tide-pop release --require-compatibility",
     "test:release": "node scripts/worker-test.mjs",
     "keygen": "node sign.js keygen",
     "sign": "node sign.js sign"

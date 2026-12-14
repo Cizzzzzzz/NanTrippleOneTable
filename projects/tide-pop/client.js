@@ -35,7 +35,8 @@ function controls(){
   $('#room span').textContent=online?(lan?'局域网房间 ':local?'本机房间 ':'房间 ')+v.roomId.slice(0,10):'连接中断 · 重连中'
   $('#room').classList.toggle('offline',!online)
   $('#number').textContent=waiting?v.players.length+' / 4':s.actors.filter(a=>a.hp).length+' 存活'
-  const reason=!online?'连接中断，正在恢复':spectator?'正在旁观':!v.canAct?'此窗口没有控制权':!actor()?.hp?'已出局 · 继续观战':''
+  const focusHint=!local&&running()&&!document.hasFocus()&&!document.hidden&&matchMedia('(pointer:fine)').matches
+  const reason=!online?'连接中断，正在恢复':spectator?'正在旁观':!v.canAct?'此窗口没有控制权':!actor()?.hp?'已出局 · 继续观战':focusHint?'点击地图启用键盘控制':''
   $('#note').hidden=!reason||v.status!=='active'
   $('#note').textContent=reason
   document.body.classList.toggle('play',!!(running()&&actor()?.hp))
@@ -53,7 +54,7 @@ function update(view){
   }
   if(changed||v?.data.phase!==s.phase){
     modal.close()
-    if(s.phase==='running')$('#board').focus({preventScroll:true})
+    if(s.phase==='running'&&(local||document.hasFocus()))$('#board').focus({preventScroll:true})
   }
   const ended=view.status!=='active'&&(changed||v.status==='active')
   v=view
@@ -116,10 +117,11 @@ function result(){
 async function back(){
   try{await sdk.back()}catch(e){notify(e.message)}
 }
-async function submit(action){
+async function submit(action,canResample=true){
   if(!enabled()||pending)return
   pending=true
   const id=crypto.randomUUID(),win=v.window,match=v.matchId
+  let resample=false
   lastAction=performance.now()
   if(action.type==='start'||action.type==='map')controls()
   try{
@@ -138,10 +140,14 @@ async function submit(action){
       if(action.drop||action.type==='start'||action.type==='map')notify('局面已更新，请重新操作')
     }else if(e.code!=='FINISHED')notify(e.message)
     if(match===v.matchId)await sdk.refresh().then(update).catch(()=>{})
+    // Only sample a still-held direction against a fresh view. Never repeat a drop or a menu action.
+    resample=canResample&&e.code==='STALE_WINDOW'&&action.type==='input'&&v.matchId===match&&
+      v.window>win&&mayMove()&&direction()!==0&&!dirty&&!drop
   }finally{
     pending=false
     if(v)controls()
-    flush()
+    if(resample)submit({type:'input',dir:direction(),drop:false},false)
+    else flush()
   }
 }
 function flush(){
@@ -192,7 +198,9 @@ window.addEventListener('keydown',e=>{
   if(!e.repeat)press(e.code,codes[e.code])
 })
 window.addEventListener('keyup',e=>lift(e.code))
-window.addEventListener('blur',release)
+$('#board').addEventListener('pointerdown',()=>$('#board').focus({preventScroll:true}))
+window.addEventListener('focus',()=>{if(v)controls()})
+window.addEventListener('blur',()=>{release();if(v)controls()})
 document.addEventListener('visibilitychange',()=>{
   release()
   if(!document.hidden)sdk.refresh().then(update).catch(()=>{})

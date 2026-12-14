@@ -6,21 +6,21 @@
 
 | 项目 | 本次结果 |
 |---|---|
-| 本地游戏 ID | tide-pop |
-| 清单版本及驱动 | 1.1.0 · tide-pop-v1 |
+| 游戏 ID | tide-pop |
+| 清单版本及驱动 | 1.1.2 · tide-pop-v1 |
 | 模式 | 自定义规则，1 至 4 位真人，支持旁观和电脑补位 |
-| 交付文件 | dist/release.json，583068 字节，format 1，未签名 |
-| SHA-256 | 65cac420887d459bb50bf18d817398e1cf0bf9438fbc5b2c1ec5559cc89d71e8 |
+| 交付文件 | dist/release.json，583700 字节，format 1，签名独立保存 |
+| SHA-256 | fe959f63bdd4db824a0234374d2e1916739532cc22ddc0efdb51d3ba496eee6a |
 
-网站工程位置为 `projects/tide-pop/`。本包不使用媒体清单。目标大厅的协议、资源能力和维护流程按 `/.well-known/nan-platform.json` 核对，正式开放状态查 `/api/v1/games/status`。以下仅记录独立试玩与构建，不代表已签名或上线。
+网站工程位置为 `projects/tide-pop/`。本包不使用媒体清单。目标大厅的协议、资源能力和维护流程按 `/.well-known/nan-platform.json` 核对，正式开放状态查 `/api/v1/games/status`。本表记录首次上架候选包，发布状态以目标大厅的游戏目录为准。1.1.1 曾用于隔离升级演练，首发使用 1.1.2。
 
 ## 可复现检查
 
 - 独立工程内执行 npm test，通过 21 项。新增全地图通路与出生区检查、选图权限和回执、传送带、传送门、冰面、加速板、泥潭、喷泉与 20 张地图的电脑对局结算及快照恢复。覆盖非连续席位、身份、头像 0、观众投影、动作校验、控制权交接、房间恢复、移动碰撞、连锁水浪、拾取、护盾、伤害、计分和电脑对局。
-- npm run build 和接入 Skill 的 check.mjs 通过。检查目标为 tide-pop，模式为 release。
+- npm run build 和接入 Skill 的 check.mjs 通过。检查目标为 tide-pop，使用 release --require-compatibility。
 - npm run test:release 从打包后的 JSON 读取 worker，执行 36 次独立 Node 进程调用。每次限制 64 MiB 老生代、3.5 秒和 2 MiB 输出，逐一切换 20 张地图，验证开局锁图，检查 setup、project、act、拒绝越权、补时、位移、放弹和非连续席位分数顺序。
-- 在本项目的 output/clean-1.1.0 中只复制本工程输入，排除先前的 dist 和 node_modules。执行 npm ci --offline、npm test、npm run build、npm run check、npm run test:release，依赖均解析到副本内，SHA-256 相同。未在独立物理机或 Docker 内测试。
-- 预览运行后，在本项目目录用 Playwright CLI 打开 http://127.0.0.1:24390/，用 run-code --filename 分别执行下表脚本。截图位于 output/playwright。
+- 复核构建时只导出本项目受版本控制的文件，在独立目录执行 npm ci、npm run build、npm test、npm run check 和 npm run test:release。对比产物 SHA-256 后再签名。
+- 原有地图与布局脚本的记录来自本机试玩。预览运行后，在本项目目录用 Playwright CLI 打开 http://127.0.0.1:24390/，用 run-code --filename 分别执行下表脚本。截图位于 output/playwright。
 
 | 脚本 | 验收结果 |
 |---|---|
@@ -33,6 +33,8 @@
 
 上述本机验收的截图由对应脚本生成，位于本项目的 `output/playwright/`，不随源码交付。
 
-## 仍待网站联调
+## 1.1.2 平台联调
 
-未更改大厅、账号、运行库、密钥或其他游戏。未执行正式登记、签名、安装、升级或回退。浏览器中的本机试玩身份和 SDK 测试身份都是模拟数据。仍需获准的真实账号房间核对邀请、身份及头像图集、多人高频窗口争用、时钟推进、控制权交接和结算。局域网模式未对外开启，未使用实体手机或跨设备网络实测。
+- 使用独立签名测试身份和内存数据库，经平台验签暂存、最少与最多人数开局及视图恢复预检、首次开放。两组独立 Chrome 会话经大厅注册、生成邀请链接、加入、选座、准备、开局，选择仅真人对战。桌面及手机尺寸视口的身份对应一致，双端均有成功的移动输入，离线后重新加载保留玩家身份，退出回到原房。
+- 同一轮共记录 29 次动作响应，含 7 次成功 input 和 3 次过期窗口响应。输入冲突后按新快照重新采样仍按住的方向一次，不重放离散操作。SDK 模拟测试确认超时查原回执、刷新后使用新窗口和新命令号、失控及旁观时禁止操作。网页恢复后未取得键盘焦点时提示点击地图。
+- 个人存档格式 1，当前不调用个人写入接口。服务端局面按版本持久化。尚未验证大规模并发、实体手机和跨地区时延。本机联调不使用正式玩家账号。
