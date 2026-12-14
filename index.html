@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>街区置业</title><link rel="stylesheet" href="./game.css"></head>
+<body>
+<main>
+ <section class="stage">
+  <div id="board">
+   <div class="mat">
+    <div class="mast"><span id="turns">正在入座</span><b><i>街</i><i>区</i><i>置</i><i>业</i></b><button id="help">玩法说明</button></div>
+    <div id="hero" aria-hidden="true"></div>
+    <div class="middle">
+      <button class="deck newsDeck" id="news"><span>城市快报</span></button>
+      <div class="diceUnit">
+        <div class="dice" aria-hidden="true"></div>
+        <span id="points"></span>
+      </div>
+      <button class="deck titleDeck" id="fund"><span>社区基金</span></button>
+    </div>
+    <section class="prompt" aria-live="polite"><h2 id="decision"></h2><p id="message"></p><div id="actions"></div></section>
+   </div>
+  </div>
+ </section>
+ <aside>
+   <section class="panel seats">
+     <div class="title"><h2>同桌玩家</h2><small id="summary"></small><button id="role" hidden>选角色</button></div>
+     <div id="players"></div>
+     <div class="pair"><button id="manage">管理地产</button><button id="offer">发起交易</button></div>
+   </section>
+   <section class="panel ledger">
+     <div class="title"><h2>对局记录</h2><small id="tally"></small></div>
+     <div id="log" role="log"></div>
+   </section>
+   <footer><button id="sound" aria-label="音效" aria-pressed="false">音效关</button><button id="how">规则</button><button id="exit">离桌</button></footer>
+ </aside>
+</main>
+<dialog aria-labelledby="title"><div id="sheet"></div><button aria-label="关闭" id="close">×</button><span role="status" id="tip"></span></dialog>
+<output role="status" hidden></output>
+<script type="module" src="./client.js"></script></body></html>

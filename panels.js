@@ -1,0 +1,284 @@
+import {make,button,$,toast} from './ui.js'
+import {board,controls,groups,districts,player,rent,stock,titles,money,railRents,living,settings,transferable,cards,describeCard,decks,passName,utilityRate,canOffer} from './table.js'
+import {animate} from './motion.js'
+import {icon,symbolFor} from './icons.js'
+import {portrait,avatarIndex} from './identity.js'
+import {colorOf} from './table.js'
+import {figure,roles,selectedRole,selectRole} from './characters.js'
+const dialog=$('dialog'),sheet=$('#sheet')
+const text=words=>make('p','',words)
+const sub=words=>make('h3','',words)
+const priceRow=(key,value)=>{
+  const row=make('div','price')
+  row.append(make('span','',key),make('strong','',value))
+  return row
+}
+export const housing=n=>n===5?'酒店':n?'房屋 × '+n:'空地'
+function rentText(s,i){
+  if(!s.lands[i].mortgaged&&s.lands[i].owner&&board[i].kind==='utility')return '骰点 × '+utilityRate(s,i)
+  return money(rent(s,i))
+}
+const label={build:'建设',sell:'卖出建筑',mortgage:'抵押',redeem:'赎回',clearGroup:'整组售回'}
+function expandable(items){
+  const box=make('details')
+  box.append(make('summary','','查看各级租金'),...items)
+  return box
+}
+export function panels(ctx){
+  const {act,can,name,get,me}=ctx
+  function close(){dialog.close();$('#tip').hidden=true}
+  $('#close').onclick=close
+  dialog.onclick=e=>{
+    if(e.target!==dialog)return
+    const r=dialog.getBoundingClientRect()
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()
+  }
+  function open(title){
+    const h=make('h2','',title)
+    h.id='title'
+    $('#tip').hidden=true
+    sheet.replaceChildren(h)
+    if(!dialog.open)dialog.showModal()
+    sheet.scrollTop=0
+    animate(sheet,[{opacity:.3,transform:'translateY(5px)'},{opacity:1,transform:'none'}],170)
+  }
+  function add(label,a,primary=false){
+    const el=button(label,()=>act(a),primary?'primary':'')
+    sheet.append(el)
+    return el
+  }
+  function deed(i){
+    const s=get().data,l=s.lands[i],b=board[i],owner=l.owner
+    open(b.price?'地契详情':b.name)
+    const visitors=living(s).filter(p=>p.at===i).map(p=>name(p.seat))
+    const occupants=visitors.length?text('停留玩家　'+visitors.join('、')):null
+    if(!b.price){
+      const explain={
+        start:'向前经过或抵达时领取 '+money(settings.salary)+'。',
+        tax:'到达时向银行付款 '+money(b.amount??0)+'。',
+        parking:'免费停留，不收款也不发放奖金。',
+        jail:'正常走到此处只算探监。在押者可支付出狱费、用卡或尝试掷出双骰。',
+        arrest:'直接前往监狱，不领薪资，结束本回合。'
+      }
+      sheet.append(icon(symbolFor(b)),text(explain[b.kind]??('抵达后翻开一张'+b.name+'，按卡面结算。')))
+      if(decks[b.kind])sheet.append(button('查看卡组',()=>news(b.kind)))
+      if(occupants)sheet.append(occupants)
+      return
+    }
+    const card=make('article','deed')
+    const title=make('h3','',b.name)
+    title.style.borderTopColor=districts[b.g][1]
+    title.prepend(icon(symbolFor(b)))
+    card.append(title,priceRow(districts[b.g][0]+'组 · 地价',money(b.price)),
+      priceRow('产权',owner?name(owner)+(l.mortgaged?' · 已抵押':b.build?' · '+housing(l.level):''):'银行待售'),
+      priceRow('当前租金',owner?rentText(s,i):'—'))
+    if(b.rents){
+      card.append(expandable([priceRow('基础租金',money(b.rents[0])),priceRow('集齐同色空地',money(2*b.rents[0])),
+        ...b.rents.slice(1).map((n,j)=>priceRow(housing(j+1),money(n)))]),priceRow('每次建设',money(b.build)))
+    }else if(b.kind==='utility'){
+      card.append(priceRow('持有一家','另掷两骰 × 4'),priceRow('持有两家','另掷两骰 × 10'))
+    }else railRents.forEach((r,j)=>card.append(priceRow('拥有 '+(j+1)+' 站',money(r))))
+    card.append(priceRow('抵押 / 赎回',money(b.loan)+' / '+money(b.redeem)))
+    sheet.append(card)
+    if(occupants)sheet.append(occupants)
+    const strip=make('div','strip')
+    for(const j of groups[b.g]){
+      const item=button(board[j].name+' · '+(s.lands[j].owner?name(s.lands[j].owner):'待售'),()=>deed(j))
+      if(j===i)item.disabled=true
+      strip.append(item)
+    }
+    sheet.append(strip)
+    if(can()&&owner===me()){
+      const moves=controls(s,me(),i)
+      const cost={build:b.build,sell:b.build/2,redeem:b.redeem,mortgage:b.loan,
+        clearGroup:groups[b.g].reduce((total,j)=>total+s.lands[j].level*b.build/2,0)}
+      const buttons=make('div','strip')
+      for(const type of Object.keys(label))if(moves[type]){
+        const title=type==='build'?(l.level===4?'建酒店':'建房屋'):label[type]
+        buttons.append(button(title+' '+money(cost[type]),()=>act({type,at:i}),'primary'))
+      }
+      sheet.append(buttons)
+      if(b.build&&!moves.build)sheet.append(text('集齐同组且全组未抵押，按均衡原则建设。抵押或交易前需先卖出整组建筑。'))
+    }
+    if(can()&&s.phase==='purchase'&&s.turn===me()&&player(s,me()).at===i)
+      add('购买 '+money(b.price),{type:'buy'},true).disabled=player(s,me()).cash<b.price
+  }
+  function wardrobe(){
+    const v=get(),p=v.players.find(item=>item.id===v.me.id&&item.seat===me())
+    if(!p||!can())return
+    const selected=selectedRole(v,p)
+    open('选择游戏角色')
+    const top=make('div','roleOwner '+colorOf(v,p.seat))
+    top.append(portrait(p),make('strong','',name(p.seat)),make('small','','第 '+p.seat+' 席'))
+    const options=make('div','wardrobe '+colorOf(v,p.seat))
+    for(const role of roles){
+      const tile=button('',()=>{
+        if(v!==get()||!can())return
+        if(selectRole(v,role.id)){
+          ctx.refreshLooks()
+          close()
+          $('#role').focus({preventScroll:true})
+        }
+      },'roleOption')
+      tile.style.setProperty('--tint',role.tint)
+      tile.setAttribute('aria-label',role.name)
+      tile.setAttribute('aria-pressed',String(selected.id===role.id))
+      tile.append(figure(p,role),make('span','',role.name))
+      options.append(tile)
+    }
+    sheet.append(top,options,make('p','roleNote','只改变本局在此页面的外观，头像和昵称保持不变。'))
+  }
+  function book(seat){
+    const v=get(),s=v.data,p=v.players.find(p=>p.seat===seat)
+    open(p?name(seat)+'的地契':'全部地契')
+    if(p){
+      const header=make('div','profile '+colorOf(v,seat)),identity=make('div')
+      identity.append(make('strong','','第 '+seat+' 席 · 头像编号 '+(avatarIndex(p.avatar)??'未知')),
+        make('div','playerId','局内 ID '+p.id),make('div','','余额 '+money(player(s,seat).cash)))
+      header.append(portrait(p),identity)
+      sheet.append(header)
+      const role=selectedRole(v,p)
+      if(p.seat===me()&&can())sheet.append(button('游戏角色 · '+role.name+'　更换',wardrobe,'wide roleLink'))
+      else if(role.id!=='self')sheet.append(text('游戏角色　'+role.name))
+    }
+    const own=p?titles(s,seat):board.flatMap((b,i)=>b.price?[i]:[])
+    const inventory=stock(s)
+    sheet.append(text('银行库存　房屋 '+inventory.houses+'　酒店 '+inventory.hotels))
+    if(p)for(const i of player(s,seat).passes)sheet.append(make('p','pass',passName(i)))
+    if(!own.length)sheet.append(text('还没有地契。停在待售地块时可以购买或参加竞拍。'))
+    for(const i of own){
+      const b=board[i],l=s.lands[i],r=button('',()=>deed(i),'assetRow')
+      r.style.borderLeftColor=districts[b.g][1]
+      r.append(make('b','',b.name),make('small','',l.mortgaged?'已抵押':p?b.build?housing(l.level):districts[b.g][0]:l.owner?name(l.owner):'待售'),make('b','',l.owner?rentText(s,i):money(b.price)))
+      sheet.append(r)
+    }
+    if(p)sheet.append(button('查看全部地契',()=>book(),'wide'))
+    if(p&&seat!==me()&&can()&&canOffer(s,me())&&!player(s,seat).out)sheet.append(button('与此玩家交易',()=>trade(seat),'wide'))
+  }
+  function trade(initial){
+    if(!can())return
+    const s=get().data,self=me()
+    open('提出交易')
+    const options=make('select')
+    options.setAttribute('aria-label','交易对象')
+    for(const p of living(s))if(p.seat!==self)options.add(new Option(name(p.seat),p.seat))
+    if(initial)options.value=initial
+    const area=make('div','offerFields')
+    sheet.append(text('选择交易对象'),options,area)
+    const refresh=()=>{
+      area.replaceChildren()
+      const other=Number(options.value)
+      const redeem=new Set()
+      function checkRow(caption,set,id,cls=''){
+        const check=make('input')
+        check.type='checkbox'
+        check.onchange=()=>check.checked?set.add(id):set.delete(id)
+        const line=make('label','check '+cls)
+        line.append(check,make('span','',caption))
+        area.append(line)
+        return {check,line}
+      }
+      function properties(seat,title){
+        area.append(sub(title))
+        const selected=new Set(),coupons=new Set()
+        const listings=titles(s,seat).filter(i=>transferable(s,i))
+        const passes=player(s,seat).passes
+        if(!listings.length&&!passes.length)area.append(text('无可交易资产'))
+        for(const i of listings){
+          const b=board[i],mortgaged=s.lands[i].mortgaged
+          const item=checkRow(b.name+(mortgaged?'（承接费 '+money(b.interest)+'）':''),selected,i)
+          if(seat!==self&&mortgaged){
+            const opt=checkRow('改为立即赎回 '+money(b.redeem),redeem,i,'option')
+            opt.line.hidden=true
+            item.check.addEventListener('change',()=>{
+              opt.line.hidden=!item.check.checked
+              if(opt.line.hidden){redeem.delete(i);opt.check.checked=false}
+            })
+          }
+        }
+        for(const id of passes)checkRow(passName(id),coupons,id)
+        return {lots:selected,coupons}
+      }
+      const give=properties(self,name(self)+' 交出'),take=properties(other,name(other)+' 交出')
+      const dir=make('select'),amount=make('input')
+      dir.setAttribute('aria-label','现金方向')
+      dir.add(new Option('我支付','pay'));dir.add(new Option('我收取','ask'))
+      if(s.debt)dir.value='ask'
+      amount.type='number';amount.value=0;amount.min=0;amount.setAttribute('aria-label','交易金额')
+      area.append(sub('现金差额'),dir,amount,button('发送报价',()=>{
+        if(!give.lots.size&&!take.lots.size&&!give.coupons.size&&!take.coupons.size)return toast('请选择地契或出狱卡')
+        if(!amount.checkValidity())return toast('金额须为非负整数')
+        act({type:'offer',other,give:[...give.lots],take:[...take.lots],giveCards:[...give.coupons],takeCards:[...take.coupons],redeem:[...redeem],pay:0,ask:0,[dir.value]:Number(amount.value)})
+      },'primary wide'))
+    }
+    options.onchange=refresh;refresh()
+  }
+  function reply(){
+    const t=get().data.trade
+    if(!t)return
+    open('交易清单')
+    const s=get().data,redeem=new Set()
+    for(const [seat,items,passes,cash]of [[t.by,t.give,t.giveCards,t.pay],[t.other,t.take,t.takeCards,t.ask]]){
+      sheet.append(sub(name(seat)+' 交出'))
+      const names=items.map(i=>{
+        if(!s.lands[i].mortgaged)return board[i].name
+        const detail=t.redeem?.includes(i)?'赎回 '+money(board[i].redeem):'承接费 '+money(board[i].interest)
+        return board[i].name+'（接收方付'+detail+'）'
+      })
+      names.push(...(passes??[]).map(passName))
+      if(cash)names.push(money(cash))
+      sheet.append(text(names.join('、')||'无'))
+    }
+    if(can()&&me()===t.other){
+      for(const i of t.give.filter(i=>s.lands[i].mortgaged)){
+        const check=make('input'),line=make('label','check')
+        check.type='checkbox'
+        check.onchange=()=>check.checked?redeem.add(i):redeem.delete(i)
+        line.append(check,make('span','','改为立即赎回'+board[i].name+' '+money(board[i].redeem)))
+        sheet.append(line)
+      }
+      sheet.append(button('接受交易',()=>act({type:'accept',redeem:[...redeem]}),'primary'))
+      add('拒绝',{type:'decline'})
+    }else if(can()&&me()===t.by)add('撤回',{type:'cancel'})
+  }
+  function usePass(){
+    const ids=player(get().data,me()).passes
+    if(ids.length===1)return act({type:'useCard',card:ids[0]})
+    open('选择出狱卡')
+    for(const card of ids)add(passName(card),{type:'useCard',card})
+  }
+  function rules(){
+    open('街区置业 · 玩法')
+    sheet.append(text('2 至 6 人。每人领取 '+money(settings.initial)+'，掷点最高者先行，平手者重掷。其余人破产后，最后一位玩家获胜。'),
+      sub('移动与双骰'),text('沿箭头按两骰总点数前进，经过或停在市政厅领取 '+money(settings.salary)+'。两骰相同，完成落格结算后必须加掷。连续第三次双骰直接入狱，不走第三次的点数。'),
+      sub('监狱与停车场'),text('停在监狱只算探监。被送入狱时不领薪资，并结束回合。下次行动前可付 '+money(settings.bail)+' 或使用出狱卡，也可尝试掷双骰。成功就按点数移动，这次不加掷。第三次失败须付费，再按该次点数移动。在押仍可收租、竞拍和交易。免费停车不奖不罚。'),
+      sub('买地和竞拍'),text('待售地可按标价购买。放弃购买则开拍，原玩家也能参与。起拍 '+money(settings.openBid)+'，每次至少加 1，退出后本次不再出价。自动换座依次提示买家，也可切到其他合资格座位主动加价。'),
+      sub('收租与水电'),text('落在他人产权上，由业主决定是否收租。整组空地租金翻倍，车站按数量计租。水电另掷两骰，拥有一家收总点数的 4 倍，两家收 10 倍。计租不移动、不影响加掷。抵押地本身不收租。'),
+      sub('快报与基金'),text('两副牌分别洗牌。移动卡会触发落点，后退不领薪资。出狱卡可以持有或交易，使用后放回原牌堆底。'),
+      sub('建设和出售'),text('同色地齐全且全组未抵押时，从房屋最少的地块开始均衡建设。各有四栋后可升级酒店并交回房屋。最后一栋若有多人争购就竞拍。卖房按相反顺序，退一半建造费。'),
+      sub('抵押与交易'),text('全组售清建筑才可交易或抵押。接收抵押地可立即赎回，或先付 10% 承接费保留抵押，日后赎回再付本息。利息向上取整。交易须对方确认。'),
+      sub('欠款与破产'),text('可卖房、抵押或交易筹款。仍还不起时申报破产。欠玩家则移交资产，欠银行则逐一拍卖地契。'),
+      sub('玩家与座位'),text('头像旁的数字是棋子对应的座位号。点击玩家可核对局内 ID、地契和持有的出狱卡。旁观者只可查看。'))
+  }
+  function news(kind){
+    const s=get().data
+    open(decks[kind])
+    sheet.append(icon(kind))
+    if(s.phase==='card'&&cards[s.card].deck===kind){
+      const c=cards[s.card]
+      sheet.append(sub(c.title),text(describeCard(c)))
+      if(can()&&me()===s.turn)add('执行并收起',{type:'reveal'},true)
+    }else{
+      sheet.append(text('抵达对应格后翻牌。以下为卡片一览，抽取顺序已打乱。'))
+      for(const c of cards.filter(c=>c.deck===kind))sheet.append(priceRow(c.title,describeCard(c)))
+    }
+  }
+  function bankruptcy(){
+    open('确认破产')
+    const {to}=get().data.debt
+    sheet.append(text('剩余资产将交给'+name(to)+'，本局不能恢复入场。'))
+    add('确认退出本局',{type:'bankrupt'},true)
+    sheet.append(button('返回',close))
+  }
+  return {close,deed,book,trade,reply,rules,news,bankruptcy,usePass,wardrobe}
+}
