@@ -1,4 +1,4 @@
 interface:
   display_name: "接入 NanTrippleOne 桌游"
   short_description: "在独立游戏工程中接入平台账号、联机、规则、存档兼容与热更新流程"
-  default_prompt: "请用 $nan-tabletop-integration 在当前独立工程接入桌游平台并检查工程边界、存档兼容与独立更新交付物。"
+  default_prompt: "请用 $nan-tabletop-integration 只在已分配的 projects/<gameId>/ 或其独立副本内接入平台，验证宿主联机、资源、存档兼容、维护与回退，列出未验项。"

@@ -8,9 +8,9 @@
 
 ## 1　先确认接入路径
 
-在网站仓库中从 [AGENTS.md](../AGENTS.md) 开始，只进入对应的 [projects 目录](projects.md)。在外部仓库中，把以下任务说明与大厅地址交给开发 AI。
+网站项目统一保存在 [NanTrippleOneTable](https://github.com/infinityyf/NanTrippleOneTable)。先读[网站规则](https://github.com/infinityyf/NanTrippleOneTable/blob/main/AGENTS.md)和[单目录流程](https://github.com/infinityyf/NanTrippleOneTable/blob/main/docs/projects.md)。进入唯一获准的 `projects/<gameId>/`，按该目录的 AGENTS.md 工作。独立分发时使用对应工程和[接入 Skill](https://github.com/infinityyf/NanTrippleOneTable/tree/main/.agents/skills/nan-tabletop-integration) 即可。已有网页可保留原来的技术栈。给开发 AI 的任务应写明目标大厅、接入模式和分配的 ID。
 
-> 访问大厅的 /.well-known/nan-platform.json。读取 guide、types 和 openapi，按 drivers 中的 action、view 指针找到动作和视图定义。判断能否复用已装驱动。使用 SDK 构建可嵌入的独立游戏页面，支持首屏与重连整份视图替换、空席与旁观、动作超时查回执、返回房间。复用平台的账号、房间与存档。生成 game.json 及可部署产物，写明需要安装的规则与测试结果。不要调用大厅账号接口给游戏创建第二套身份。
+> 访问大厅的 /.well-known/nan-platform.json。读取 guide、boundaries、types、ruleTypes、manifest、resources、updates、releaseSchema 和 openapi。复用公共模板时，按 drivers 中的 action、view 指针找到动作和视图定义。自定义规则按第 6 节交付。使用 SDK 构建可嵌入的独立游戏页面，支持首屏与重连整份视图替换、空席与旁观、动作超时查回执、返回房间。复用平台的账号、房间与存档。生成 game.json 及可部署产物，写明需要安装的规则与测试结果。不要调用大厅账号接口给游戏创建第二套身份。
 
 例如本机地址为 `http://127.0.0.1:4310`。所有发现文档中的绝对路径相对此来源解析。与静态网页运行域名分开。浏览器中游戏页面不可跨站读取大厅的受保护接口。AI 可在本地用以下命令读取公开契约。
 
@@ -23,9 +23,9 @@ $api.components.schemas.'Action_duel-v1'
 $api.components.schemas.'View_duel-v1'
 ```
 
-若 SDK 版本不为 1，应先检查兼容性。`/openapi.json` 里的 `GameView.data` 是扩展点，特定版本的数据类型与动作取 GET /contracts/{gameId}/{version}.json。公共模板视图另见 `View_<driver>`。动作取 `Action_<driver>`。游戏目录可在匿名 `GET /api/v1/state` 的 games 查看。需运行自己的服务器来验证一套全新规则时，请走第 6 节的受信规则安装路径。
+若 SDK 版本不为 1，应先检查兼容性。`/openapi.json` 里的 `GameView.data` 是扩展点，特定版本的数据类型与动作取 GET /contracts/{gameId}/{version}.json。公共模板视图另见 `View_<driver>`。动作取 `Action_<driver>`。游戏目录可在匿名 `GET /api/v1/state` 的 games 查看。下表列出可选的内置示例，空实例可能没有任何模板。以当前实例返回的 drivers 为准。
 
-| 已安装驱动 | 席位 | action 示例 | data 主要字段 |
+| 模板示例 | 席位 | action 示例 | data 主要字段 |
 |---|---|---|---|
 | gomoku-v1 | 2 | `{"type":"place","x":7,"y":7}` | seats 为升序席位号，turn 为行动席，board 为 225 个整数，0 空白，索引 y×15+x，last 为坐标或 null，winner 为席位、0 平局或 null |
 | duel-v1 | 2 至 6 | `{"type":"pick","card":5}` | seats、points 平行数组，pick 仅本席可见，history 是已揭示记录，每轮按席位号的字符串键取牌 |
@@ -33,9 +33,9 @@ $api.components.schemas.'View_duel-v1'
 
 ## 2　完整接入一款独立网页
 
-最短路径参考 [examples/roll](../examples/roll/)。星辰骰复用 dice-v1，无须改平台源码。
+最短路径参考 [examples/roll](https://github.com/infinityyf/NanTrippleOneTable/tree/main/examples/roll)。星辰骰复用 dice-v1，无须改平台源码。
 
-1. 登录大厅，打开“开发者”，选择“静态包”。复制 [game.json](../examples/roll/game.json) 中的字段，规则选 dice-v1。文件选择器同时选中该目录下的 index.html、client.js 和 game.css。不要把清单当作第四个静态文件。
+1. 登录大厅，打开“开发者”，选择“静态包”。复制 [game.json](https://github.com/infinityyf/NanTrippleOneTable/blob/main/examples/roll/game.json) 中的字段，规则选 dice-v1。文件选择器同时选中该目录下的 index.html、client.js 和 game.css。不要把清单当作第四个静态文件。
 2. 提交获得申请 ID。作者在开发者页看到待审核。维护者在平台项目根目录执行 `npm run platform -- list`、`npm run platform -- inspect <申请ID>`，核对作者、页面与来源。仅在确认内容可信后执行 `npm run platform -- approve <申请ID>`。拒绝使用 reject。以上操作使用与运行实例相同的 NAN_DB。
 3. 审核通过仅暂存。维护者按[单款发布流程](game-updates.md)完成入口预检和首次开放后，大厅自动显示新游戏。创建好友房，入座准备，开始游戏。点击掷骰，刷新页面核对上次记录。换房后只要使用同一游戏标识和账号，个人记录可继续读取。
 4. 更新时由同一作者使用相同 id 与新版本号重新提交。升级先公告维护，到期后由宿主结束旧局并返回好友房。维护完成后房主重新选桌。游戏不要保存旧控制权或自动重放动作。独立站请使用不可变版本路径。签名工程通过 release.json 顶层 compatibility 声明存档读写兼容性，封面可交付 boot/cover.webp。下架与回退详见维护手册。
@@ -113,4 +113,10 @@ view.me.id 是游戏内稳定代号。me.seat 从 1 开始，旁观者为 null�
 1. 使用 setup({seats}) 初始化，reduce(state,{seat,action}) 执行规则，project(state,seat) 分别生成观众和每席视图。未公开信息留在完整局面中。人数范围 1 至 12。action 与 view 需要明确约束，示例适配器使用 Zod。
 2. 规则入口是单文件 ESM。每次调用读取 globalThis.nanInput。op=setup 有 seats，op=project 另有 state，op=act 再有 seat 和 action。仅向 stdout 输出一个 JSON 对象 `{state,views,out}` 或 `{error:{code,message}}`。views 顺序为观众、再按实际升序席位。out 取 `{}`、`{private:true}` 或 `{scores:[...]}`。私密动作不能改变其他视图。分数按 seats 顺序给安全整数。规则无持久进程和外部副作用。
 3. 在自己的目录构建 dist/release.json。格式见 [发布包 Schema](release.schema.json)。format 为 1，manifest 无 entry，files 为静态文件，worker 为规则源码，contract 为 min、max 和 action、view 两份 JSON Schema。JSON 最大 2 MiB。可选顶层 resources 字段引用同目录下的资源文件，校验和缓存规则见[资源包](resources.md)。正式版本不可覆盖。浏览器 SDK 副本可以直接打入 client.js。
-4. 按 [工程边界](boundaries.md) 完成测试、签名和交付。维护者验证签名并按游戏 ID 安装，平台无须重启。安装后根据发现文档 contract 读取精确版本契约。公开模板在运行实例动态列出，离线基础 OpenAPI 不包含已安装的游戏数据。
+4. 按 [工程边界](boundaries.md) 完成测试、签名和交付。维护者按游戏 ID 验签并暂存，预检后按[单款发布流程](game-updates.md)开放。候选版本不提供公开契约。正式开放后根据发现文档 contract 读取精确版本契约。公开模板在运行实例动态列出，离线基础 OpenAPI 不包含已安装的游戏数据。
+
+## 7　交付前检查
+
+1. 核对分配 ID、目标大厅的 `updates`、`resources` 和 `releaseSchema`。只在本项目安装依赖、构建和测试。用接入 Skill 的 `check.mjs` 按 `release`、`static` 或 `external` 检查对应产物。
+2. 自定义规则工程对新版本声明 `compatibility.saveSchema` 和经验证的 `compatibility.reads`。已有旧包可保留原签名字节。验证双向读取或写清回退限制，无个人存档也要说明。维护者负责数据库操作。
+3. 在隔离宿主验证客户端握手、实际动作、重复回执、观众和私牌、失控、重连、结算、维护回房和回退。记录版本、摘要、预期与实测、资源授权、风险及未验证项。静态检查、单机预览和服务端开局预检各自只覆盖一部分。

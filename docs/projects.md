@@ -1,6 +1,6 @@
 # 同一仓库中的独立游戏工程
 
-网站仓库根目录包含大厅和平台服务。每款游戏的开发根目录为 `projects/<gameId>/`，目录名、分配的游戏 ID 和 `game.json` 的 id 必须一致。日常维护直接在该目录提交。不要在游戏目录执行 git init、另建远端或使用子模块。旧仓库和早期交付副本仅供追溯。
+网站仓库根目录包含大厅和平台服务。每款游戏的开发根目录为 `projects/<gameId>/`，目录名、分配的游戏 ID 和 `game.json` 的 id 必须一致。日常维护直接在该目录提交。不要在游戏目录执行 git init、另建远端或使用子模块。历史提交保存在网站仓库，早期副本只供追溯。仓库目录约定以此文档和仓库内的 [Skill](../.agents/skills/nan-tabletop-integration/SKILL.md) 为准。运行能力读取目标大厅的 `/.well-known/nan-platform.json`。
 
 ## 修改一款游戏
 
@@ -15,12 +15,22 @@ node ../../.agents/skills/nan-tabletop-integration/scripts/check.mjs . manila re
 git status --short -- .
 ```
 
-检查器由维护者从接入 Skill 单独运行。游戏的构建和运行不引用该路径。单独分发时只给开发者本游戏与接入 Skill，独立副本可从外部调用检查器。
+以仓库内 Skill 的检查器为准。独立分发时使用随包提供的同版检查器。游戏的构建和运行不引用该路径。单独分发时只给开发者本游戏与接入 Skill，独立副本可从外部调用检查器。
 
 - 本项目内固定依赖、SDK 与锁文件。禁止使用根目录 npm workspace、共享 node_modules、跨目录导入、符号链接、共享签名目录及写入其他工程。不要直接从平台代码加载游戏源码。
 - 只提交源码、可公开素材、来源说明和测试。不要提交 dist、缓存、数据库、凭据或签名材料。公开仓库中的历史也会公开。
 - 每个 PR 只改一个游戏。修改公共契约或宿主时单独提交平台 PR。仓库写权限只交给维护者，其他开发者用 PR。CODEOWNERS 标示审阅责任人。路径和 CI 用于检查变更范围，直接写权限仍由 GitHub 仓库管理。
 - CI 从 Git 比较涉及的路径，平台工作仅运行平台与接入模板检查。游戏工作逐款在独立执行器检出并运行测试，校验有效 ID 和发布包。CI 不使用签名密钥、生产数据库或正式发布权限。新游戏按目录发现，无需在大厅维护源码列表。
+
+## 选择检查方式
+
+| 工程内容 | CI 与本地检查 |
+| --- | --- |
+| 自定义规则，目录内有 package.json | 独立 npm 安装、构建、测试。对新增或更改版本号的包，运行 `node ../../.agents/skills/nan-tabletop-integration/scripts/check.mjs . my-table release --require-compatibility`，替换示例 ID。旧版本可用普通 release 复核。 |
+| 复用现有规则的静态文件，无 package.json | 目录根放 game.json、index.html、client.js 和可选 game.css，使用 static。 |
+| 复用现有规则的外站登记，无 package.json | game.json 包含固定 HTTPS entry，使用 external。外站构建自行完成，维护者还要检查指定版本能否嵌入。 |
+
+已有 npm 工程不能靠删除 package.json 跳过构建。静态或外站模式不允许上传自己的服务端规则。新包必须提升版本号，锁文件与清单保持一致。相同 ID 和版本的内容由发布端阻止覆盖。正式站不从 Git 自动取包。检查器不执行规则、不打开浏览器，完整联调见[验收](verification.md)。
 
 ## 新增、交付和上线
 

@@ -11,6 +11,8 @@ jobs:
     outputs:
       platform: ${{ steps.scope.outputs.platform }}
       games: ${{ steps.scope.outputs.games }}
+      strict: ${{ steps.scope.outputs.strict }}
+      web: ${{ steps.scope.outputs.web }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,7 +66,7 @@ jobs:
           npm ci
           npm test
           npm run build
-          node scripts/check.mjs . my-table release
+          node scripts/check.mjs . my-table release --require-compatibility
   game:
     needs: changes
     if: needs.changes.outputs.games != '[]'
@@ -85,12 +87,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.13.0'
-      - name: Build and check one unsigned game
+      - name: Check one static or external client
+        if: contains(fromJSON(needs.changes.outputs.web), matrix.id)
         working-directory: projects/${{ matrix.id }}
         env:
           GAME_ID: ${{ matrix.id }}
         run: |
+          mode=$(node -p "Object.hasOwn(require('./game.json'),'entry') ? 'external' : 'static'")
+          node "$GITHUB_WORKSPACE/.agents/skills/nan-tabletop-integration/scripts/check.mjs" . "$GAME_ID" "$mode"
+      - name: Build and check one unsigned game
+        if: "!contains(fromJSON(needs.changes.outputs.web), matrix.id)"
+        working-directory: projects/${{ matrix.id }}
+        env:
+          GAME_ID: ${{ matrix.id }}
+          NEW_VERSION: ${{ contains(fromJSON(needs.changes.outputs.strict), matrix.id) }}
+        run: |
           npm ci
           npm run build
           npm test
-          node "$GITHUB_WORKSPACE/.agents/skills/nan-tabletop-integration/scripts/check.mjs" . "$GAME_ID" release
+          options=()
+          if [[ "$NEW_VERSION" == true ]]; then options+=(--require-compatibility); fi
+          node "$GITHUB_WORKSPACE/.agents/skills/nan-tabletop-integration/scripts/check.mjs" . "$GAME_ID" release "${options[@]}"

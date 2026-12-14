@@ -2,12 +2,15 @@ import { lstatSync, readFileSync, readdirSync, realpathSync, existsSync } from '
 import { join, relative, resolve, isAbsolute, dirname, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-const [dir, id, mode = 'release'] = process.argv.slice(2)
+const [dir, id, mode = 'release', policy] = process.argv.slice(2)
 assert(
   dir && id && /^[a-z][a-z0-9-]{1,39}$/.test(id) && ['release', 'external', 'static'].includes(mode),
   'check.mjs <root> <assignedId> <release|external|static>',
 )
+assert(!policy || (mode === 'release' && policy === '--require-compatibility'), '未知检查选项')
+assert(!lstatSync(resolve(dir)).isSymbolicLink(), '禁止使用链接工程')
 const root = realpathSync(dir)
+assert(!existsSync(join(root, '.gitmodules')), '禁止在游戏工程内引用子模块')
 function inside(path) {
   const name = relative(root, path)
   return !(name === '..' || name.startsWith('..' + sep) || isAbsolute(name))
@@ -47,6 +50,10 @@ if (existsSync(join(root, 'package.json'))) {
     assert(!/^(workspace:|file:|link:|\.\.?[/\\]|[/\\]|[A-Za-z]:)/i.test(ref), '本地依赖 ' + ref)
   if (existsSync(join(root, 'package-lock.json'))) {
     const lock = JSON.parse(read('package-lock.json'))
+    if (mode === 'release' && pkg.version) {
+      assert.equal(lock.version, pkg.version, '锁文件版本与工程不一致')
+      if (lock.packages?.['']) assert.equal(lock.packages[''].version, pkg.version, '锁文件根包版本与工程不一致')
+    }
     for (const [path, p] of Object.entries(lock.packages ?? {}))
       assert(!p.link && inside(resolve(root, path)) && !/^file:/.test(p.resolved ?? ''), '锁文件包含外部工程')
   }
@@ -74,6 +81,7 @@ if (mode === 'external') {
     body = read('dist/release.json')
     assert(Buffer.byteLength(body) <= 2097152)
     const p = JSON.parse(body)
+    if (policy === '--require-compatibility') assert(p.compatibility, '新游戏和新版本须声明 compatibility')
     if (Object.hasOwn(p, 'compatibility')) {
       const c = p.compatibility
       assert(c && Object.keys(c).every((k) => ['reads', 'saveSchema', 'notes'].includes(k)))
@@ -159,6 +167,8 @@ if (mode === 'external') {
     assert(
       Number.isInteger(min) && Number.isInteger(max) && min >= 1 && max <= 12 && min <= max && view && action,
     )
+    for (const schema of [view, action])
+      assert(typeof schema === 'object' && !Array.isArray(schema) && Object.keys(schema).length, '动作和视图须提供明确的 Schema')
     assert(typeof p.worker === 'string' && p.worker.length > 0 && p.worker.length <= 1048576)
     files = p.files
   } else {

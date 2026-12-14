@@ -3,14 +3,14 @@
 
 - `npm run build`、`npm run contracts`、`npm test`。35 个业务路径，21 项测试通过。`tests/updates.test.js` 覆盖签名 CLI、失败保持旧版、目标修订号、幂等、重启续清、在途动作、回执、旧链接、回退和另一桌连续操作。`tests/resources.test.js` 覆盖候选隔离、入口探针与动态封面。Chrome 缓存复测结果与下表一致。
 - 独立实例 `NAN_DB=output/playwright/<新文件>.sqlite`，`node tests/preview.js` 启动。Chrome 在 14310 使用 `tests/browser-flow.js` 验证双端流程。另开干净会话运行 `tests/browser-update.js` 进入骰子局。维护端读取 plan，以同一库执行 `maintain dice 1.0.0 <revision> 9 "规则例行升级"`。检查页头截止时间、原房号、空选桌和大厅禁用。读取新 revision 后 promote 同版，卡片恢复。浏览器覆盖维护与重新开放，跨版本切换由独立接口与缓存测试覆盖。
-- 线上同构数据库和媒体副本演练，7 款当前版本与 3 个历史版本的摘要、资源、规则开局和恢复投影通过，外键与完整性正常。未逐款实玩所有规则分支。以下是先前各轮的历史记录。
+- 线上同构数据库和媒体副本演练，7 款当前版本与 3 个历史版本的摘要、资源、规则开局和恢复投影通过，外键与完整性正常。未逐款实玩所有规则分支。
 
 
-基线为 Windows、Node.js 24.13、npm 锁文件、SQLite 迁移 001 至 004、API v1、Chrome 无头浏览器。测试用户与试上传包只在临时或 output 下的独立数据库中。没有测试正式公网账号。
+基线为 Windows、Node.js 24.13、npm 锁文件、SQLite 迁移 001 至 005、API v1、Chrome 无头浏览器。测试用户与试上传包只在临时或 output 下的独立数据库中。没有测试正式公网账号。
 
 ## 资源包 v1
 
-执行 `npm run test:core`，7 项通过。增加清单格式、文件签名范围、配额、路径、损坏与缺失对象、旧版本可恢复、游戏隔离、签名、CSP、内容地址和 ETag 验证。单独执行 `npm run test:resources`。用临时专属 Chrome 配置和真实测试 HTTP 服务，直接统计 HTTP 源站收到的媒体请求，避免把浏览器缓存响应记作网络下载。
+执行 `npm run test:core`，覆盖清单格式、文件签名范围、配额、路径、损坏与缺失对象、旧版本可恢复、游戏隔离、签名、CSP、内容地址和 ETag 验证。单独执行 `npm run test:resources`。用临时专属 Chrome 配置和真实测试 HTTP 服务，直接统计 HTTP 源站收到的媒体请求，避免把浏览器缓存响应记作网络下载。
 
 | 测试步骤 | 启动请求 | 点击后请求 |
 | --- | ---: | ---: |
@@ -26,11 +26,11 @@
 
 ## 自动化
 
-运行 `npm run build`、`npm run contracts`、`npm test`。本机最后一次结果为 17 个测试节点通过，包括 5 个隔离测试、2 个资源测试、1 个父测试和 9 个业务子测试。使用 Node 测试运行器及两条独立的回环端口 14671 和 14672。集成测试主动关闭 HTTP 连接以避免重启后复用旧连接。
+运行 `npm run build`、`npm run contracts`、`npm test`。测试数以本次运行输出为准。使用 Node 测试运行器及两条独立的回环端口 14671 和 14672。集成测试主动关闭 HTTP 连接以避免重启后复用旧连接。
 
 | 检查 | 结果 |
 |---|---|
-| 初版 34 个业务路径与生成契约同步（新增 games/status 后为 35 个），受保护接口拒绝匿名请求 | 通过 |
+| 35 个业务路径与生成契约同步，受保护接口拒绝匿名请求 | 通过 |
 | 注册、重复账号、Origin、资料、好友申请、WebSocket 刷新 | 通过 |
 | 定向邀请、一次性分享、房号审批、非房主限制 | 通过 |
 | 旧版本选座、已占用席位、全员准备 | 通过 |
@@ -52,13 +52,15 @@
 
 ## 浏览器路径
 
-使用临时项目库 `output/playwright/preview-v2.sqlite`，只绑定 127.0.0.1 的端口 14310、14311。需要本机 Chrome。以下为从空验收库开始的命令，在已有验收库时应改用新的测试路径或新版本号，不覆盖已有数据。
+使用临时项目库 `output/playwright/preview-v2.sqlite`，只绑定 127.0.0.1 的端口 14310、14311。需要本机 Chrome。两窗口使用相同、尚不存在的测试文件。若示例路径已存在，为两个窗口换一个新路径。不要使用已有数据库。
 
 ```powershell
+$env:NAN_DB = 'output/playwright/preview-v2.sqlite'
+if (Test-Path -LiteralPath $env:NAN_DB) { throw '请换一个全新的验收路径' }
 node tests/preview.js
 ```
 
-另一个 PowerShell 窗口在同一项目目录运行。
+另一个 PowerShell 窗口在同一项目目录运行。用 list 返回的实际申请 ID 替换占位符，逐项执行。
 
 ```powershell
 $env:NAN_DB = 'output/playwright/preview-v2.sqlite'
@@ -68,6 +70,10 @@ node_modules/.bin/playwright-cli -s=nan run-code --filename tests/browser-upload
 npm run platform -- list
 npm run platform -- inspect <星辰骰申请ID>
 npm run platform -- approve <核对过的星辰骰申请ID>
+npm run platform -- verify single-roll 1.0.0
+npm run platform -- plan single-roll
+# 仅限上述空验收库的首次开放，须确认 offline 且 revision 为 0
+npm run platform -- promote single-roll 1.0.0 0 --request=single-roll-test-open
 node_modules/.bin/playwright-cli -s=nan run-code --filename tests/browser-approved.js
 node_modules/.bin/playwright-cli -s=nan close
 Remove-Item Env:NAN_DB
@@ -75,6 +81,6 @@ Remove-Item Env:NAN_DB
 
 双浏览器上下文分别按电脑与手机宽度完成注册、分享链接、入房、选座、准备、进入独立页面。第一人先选牌，刷新恢复选择，再模拟离线。第二人揭示后第一人重新联网，成功同步到下一轮。房主返回、中止、切换骰子桌、单人掷骰并结算成功。未记录浏览器脚本异常。
 
-独立样例通过开发者页面上传，维护者逐文件核对后批准。大厅出现第四款游戏，独立子域加载成功，SDK 写入个人记录，刷新后读回相同点数，并完成结算。另用 Skill 从空目录生成 trial-score，在隔离库绑定测试公钥、安装签名包。用 tests/browser-signed.js 完成三分计分桌开局、点击、刷新恢复、继续计分和结算。原预览库用 tools/check-upgrade.js 创建新副本并迁移，保留骰子局窗口 8，观众和玩家投影有效，完整性与外键检查通过。常用维护命令见 [运维手册](operations.md)。
+独立样例通过开发者页面上传，维护者逐文件核对、批准暂存、预检并开放。大厅出现第四款游戏，独立子域加载成功，SDK 写入个人记录，刷新后读回相同点数，并完成结算。另用 Skill 从空目录生成 trial-score，在隔离库绑定测试公钥、暂存签名包、预检和开放。用 tests/browser-signed.js 完成三分计分桌开局、点击、刷新恢复、继续计分和结算。原预览库用 tools/check-upgrade.js 创建新副本并迁移，保留骰子局窗口 8，观众和玩家投影有效，完整性与外键检查通过。常用维护命令见 [运维手册](operations.md)。
 
-默认实例另行检查了 /health、发现文档、OpenAPI 与三款预置游戏。尚未验证独立公网 HTTPS 站点与第三方身份系统、移动真机、多地区连接、外部云服、现有 ForestEngine 麻将互通或长期运行容量。
+本页记录隔离实例的验收范围。公网部署、真实移动设备、多地区连接与长期容量分别验收，单机试玩不能替代平台联机验收。

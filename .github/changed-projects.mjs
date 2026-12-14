@@ -23,12 +23,25 @@ if (pr && ids.size && (platform || ids.size > 1)) {
   throw Error('每个游戏 PR 只能改动一个 projects/<gameId>/ 目录。请拆分平台和其他游戏的变更。')
 }
 const games = [...ids].sort()
+const strict = []
+const web = []
 for (const id of games) {
   const tree = 'HEAD:projects/' + id
   const paths = git('ls-tree', '-r', '-z', tree).split('\0').filter(Boolean)
   if (paths.some(entry => !/^100(644|755) blob /.test(entry))) throw Error('Links and submodules are not allowed')
-  if (JSON.parse(git('show', tree + '/game.json')).id !== id) throw Error('Game ID mismatch: ' + id)
+  const manifest = JSON.parse(git('show', tree + '/game.json'))
+  if (manifest.id !== id) throw Error('Game ID mismatch: ' + id)
+  const path = 'projects/' + id + '/'
+  const before = git('ls-tree', '--name-only', base, path + 'game.json', path + 'package.json').split('\n')
+  if (!paths.some(file => file.endsWith('\tpackage.json'))) {
+    if (before.includes(path + 'package.json')) throw Error('Cannot remove the game build to skip checks')
+    web.push(id)
+  } else if (!before.includes(path + 'package.json') ||
+             JSON.parse(git('show', base + ':' + path + 'game.json')).version !== manifest.version) {
+    strict.push(id)
+  }
 }
-const summary = 'platform=' + platform + '\ngames=' + JSON.stringify(games)
+const summary = 'platform=' + platform + '\ngames=' + JSON.stringify(games) +
+  '\nstrict=' + JSON.stringify(strict) + '\nweb=' + JSON.stringify(web)
 console.log(summary)
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, summary + '\n')

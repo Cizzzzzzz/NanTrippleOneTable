@@ -6,7 +6,7 @@
 
 | 我想做什么 | 在哪里协作 | 怎么交付 |
 | --- | --- | --- |
-| 增加一款游戏 | 在此登记，由维护者核对并确认唯一 ID，在 `projects/<gameId>/` 建立独立工程 | 在原 Issue 更新试玩进度，向维护者交付版本包 |
+| 增加一款游戏 | 在此登记，由维护者核对并确认唯一 ID，在 `projects/<gameId>/` 建立独立工程 | 在原 Issue 更新试玩进度，提交单目录 PR，向维护者交付版本包 |
 | 补玩法、界面、美术或音效 | 对应游戏目录 | 向本站提交仅含该目录的 PR，素材附来源和授权范围 |
 | 试玩、提建议、补教程 | 对应游戏的 Issue | 给出版本、设备、步骤、预期和实际表现，截图遮住个人信息 |
 | 改平台、SDK 或接入文档 | 本仓库 | 先说明影响范围，单独提 PR 并附测试结果 |
@@ -15,7 +15,7 @@
 
 ## 从第一个可玩的回合开始
 
-使用 Node.js 24.13 或更新的 24.x 版本和 npm。下面用 `my-table` 演示，请把目录名和 ID 换成确认过的值。ID 长度为 2 至 40 个字符，以小写英文字母开头，可使用小写英文字母、数字和连字符。目标目录必须尚不存在。
+在网站仓库内直接从创建工程的命令开始，仅首次取得仓库时执行 clone。使用 Node.js 24.13 或更新的 24.x 版本和 npm。下面用 `my-table` 演示，请把目录名和 ID 换成确认过的值。ID 长度为 2 至 40 个字符，以小写英文字母开头，可使用小写英文字母、数字和连字符。目标目录必须尚不存在。
 
 ```sh
 git clone --depth 1 https://github.com/infinityyf/NanTrippleOneTable.git
@@ -25,7 +25,7 @@ cd projects/my-table
 npm ci
 npm test
 npm run build
-node scripts/check.mjs . my-table release
+node ../../.agents/skills/nan-tabletop-integration/scripts/check.mjs . my-table release --require-compatibility
 npm start
 ```
 

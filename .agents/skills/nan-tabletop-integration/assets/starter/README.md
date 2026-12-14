@@ -24,7 +24,7 @@ npm start
 ## 交付
 
 - client.js、ui.js、game.css 和 index.html 是本项目独立页面。sdk 目录是固定的 SDK 副本。rules.js 声明人数、动作、视图和规则，runtime.js 生成各席投影，worker.js 是单次规则入口。build.js 打包客户端和规则并检查依赖是否越界。
-- 使用 `$nan-tabletop-integration`，按已分配的 ID 执行 `node "<Skill目录>/scripts/check.mjs" . <游戏ID> release`。版本号与锁文件同步。完整发布规则以接入大厅的 `/boundaries.md` 和 `/integration.md` 为准。
+- 使用 `$nan-tabletop-integration`，按已分配的 ID 执行 `node "<Skill目录>/scripts/check.mjs" . <游戏ID> release --require-compatibility`。版本号与锁文件同步。完整发布规则以接入大厅的 `/boundaries.md` 和 `/integration.md` 为准。
 - 首次经授权在独立签名环境运行 `npm run keygen`，公钥交给维护者登记。`npm run sign` 读取 NAN_SIGNING_KEY 指向的私钥，默认 private.pem。仅交付 dist/release.json、dist/release.sig 和验证记录。普通 CI 不保管私钥。
 
 ## 更新本游戏

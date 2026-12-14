@@ -45,12 +45,12 @@ npm start
 
 | 读者 | 从这里开始 |
 |---|---|
-| 接入新游戏的 AI 或开发者 | [AGENTS.md](AGENTS.md) · [接入手册](docs/integration.md) · [可上传实例](examples/roll/) |
+| 接入新游戏的 AI 或开发者 | [AGENTS.md](AGENTS.md) · [单游戏流程](docs/projects.md) · [接入手册](docs/integration.md) · [可上传实例](examples/roll/) |
 | 开发独立游戏页面 | [浏览器 SDK](sdk/client.js) · [TypeScript 类型](sdk/client.d.ts) · [清单 Schema](docs/game.schema.json) |
 | 开发规则 | [规则约定](sdk/driver.d.ts) · [发布包](docs/release.schema.json) · [工程隔离](docs/boundaries.md) |
 | 开发大厅、机器人客户端或测试工具 | [接口索引](docs/api.md) · [OpenAPI 3.1](docs/openapi.json) · [会话、授权和重试](docs/protocol.md) |
 | 管理版本、数据库和备份 | [运行与数据库](docs/operations.md) · [SQL 迁移](migrations/) · [验收方法](docs/verification.md) |
-| 了解立项背景 | [原始设计提案](docs/design.md) |
+| 了解运行架构、游戏更新与验收边界 | [网站架构与接入流程](docs/design.md) |
 
 运行中的 AI 可从 [发现文档](http://127.0.0.1:4310/.well-known/nan-platform.json) 获取契约位置，离线可读 [discovery.json](docs/discovery.json)。`npm test` 先检查契约是否与源码同步，再使用隔离临时数据库运行集成测试。
 
@@ -58,4 +58,4 @@ npm start
 
 单节点同源会话、跨来源游戏页面、房间与好友、临时邀请、聊天、旁观、主动接管、重连、局面持久化、个人存档、结算历史、独立网址登记、轻量静态包上传和维护者审核均已实现。前端采用 Preact，服务端采用 Node.js、Zod、ws 和内置 SQLite。
 
-统一账号采用平台宿主页面加隔离游戏页面的方式。独立游戏在宿主中运行，账号身份由宿主传递。直接从外站顶层打开时没有平台会话，当前没有通用 OIDC 提供方。独立游戏交付已签名的版本包，经维护者审核安装。规则在独立短进程中计算，按版本保存。未接入现有 Windows 麻将客户端和云端账号，未做高并发验收。
+统一账号采用平台宿主页面加隔离游戏页面的方式。独立游戏在宿主中运行，账号身份由宿主传递。直接从外站顶层打开时没有平台会话，当前没有通用 OIDC 提供方。独立游戏交付已签名的版本包，经维护者审核安装。规则在独立短进程中计算，按版本保存。此协议不提供原生客户端登录。高并发与跨节点容灾尚需独立验收。

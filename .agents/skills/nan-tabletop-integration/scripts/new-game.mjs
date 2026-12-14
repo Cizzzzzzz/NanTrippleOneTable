@@ -1,5 +1,5 @@
-import { cpSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-import { join, resolve, relative } from 'node:path'
+import { cpSync, readFileSync, writeFileSync, mkdirSync, existsSync, lstatSync } from 'node:fs'
+import { join, resolve, relative, basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 const [target, id] = process.argv.slice(2)
@@ -8,6 +8,22 @@ if (!target || !id || !/^[a-z][a-z0-9-]{1,39}$/.test(id))
 const dir = resolve(target)
 const source = fileURLToPath(new URL('../assets/starter/', import.meta.url))
 if (dir.startsWith(source)) throw Error('请选用独立目录')
+// A standalone copy can live outside the website. In a checkout, only create projects/<id>.
+const parent = dirname(dir)
+if (basename(parent) === 'projects' && basename(dir) !== id)
+  throw Error('游戏目录名必须与分配的 ID 一致')
+for (let p = parent; ; p = dirname(p)) {
+  if (existsSync(join(p, '.github', 'changed-projects.mjs')) ||
+      (existsSync(join(p, 'docs', 'projects.md')) && existsSync(join(p, 'server', 'app.js')))) {
+    if (dir !== join(p, 'projects', id)) throw Error('网站内请使用 projects/' + id)
+    if (!existsSync(parent)) mkdirSync(parent)
+    break
+  }
+  if (parent === join(p, 'projects') && existsSync(join(p, 'platform', '.github', 'changed-projects.mjs')))
+    throw Error('请先进入 platform，在网站仓库的 projects/' + id + ' 中创建游戏')
+  if (p === dirname(p)) break
+}
+if (lstatSync(parent).isSymbolicLink()) throw Error('不允许在链接目录下生成工程')
 mkdirSync(dir)
 cpSync(source, dir, {
   recursive: true,

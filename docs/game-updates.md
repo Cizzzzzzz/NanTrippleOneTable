@@ -16,7 +16,7 @@
 
 ## 交付物与权限
 
-- 开发者只在 [projects/<gameId>/](projects.md) 或它的独立副本内构建和测试。签名由该项目获授权的环境完成。使用固定项目 ID、新版本号和自己的 Ed25519 密钥。交付 `release.json`、`release.sig`、引用的同级 `resources/`、摘要、兼容声明、测试记录与回退说明。禁止把私钥、数据库、兄弟工程或 node_modules 打入发布包。
+- 开发者只在 [单游戏目录](https://github.com/infinityyf/NanTrippleOneTable/blob/main/docs/projects.md) `projects/<gameId>/` 或它的独立副本内构建和测试。签名由该项目获授权的环境完成。使用固定项目 ID、新版本号和自己的 Ed25519 密钥。交付 `release.json`、`release.sig`、引用的同级 `resources/`、摘要、兼容声明、测试记录与回退说明。禁止把私钥、数据库、兄弟工程或 node_modules 打入发布包。
 - 已签名的 v1 旧包仍可用。新规则工程在包顶层声明 `"compatibility":{"saveSchema":2,"reads":[1,2],"notes":"兼容读取第一版进度"}`。saveSchema 是本版写出的正整数格式号，reads 为 1 至 32 个正整数，须包含自己。notes 可省略，最多 500 字符。版本号和存档格式号独立。详情见 [Schema](release.schema.json)。
 - 如需独立更新大厅封面，随资源清单交付可公开的 `boot/cover.webp`。未提供则沿用已有封面或主题。媒体按内容地址缓存，暂存后媒体对象也可能按哈希读取，严禁放入秘密或私牌数据。
 - 纯网页包由平台审核 `approve`，固定 HTTPS 外站也可由维护者 `publish`。两者只暂存。外站必须使用独立不可变的版本 URL，先人工检查来源、嵌入和回退可达性，在 verify、maintain、promote 或 rollback 时附 `--reviewed`。外站应用自己的发布和可用性由作者负责。
@@ -74,7 +74,7 @@ maintain 参数依次为 ID、目标版本或 `-`、预期修订号、0 至 8640
 
 - 暂存、预检失败时旧版继续营业。维护后检查失败会停留维护，查明问题后重试。已指定目标的 promote 不得临时换包。要恢复服务，可在清理完成后 rollback 至仍可用的原版。
 - 新版开放后如需回退，先为该游戏再次 maintain，目标填曾开放的旧版，确认清理后执行 `node tools/admin.js rollback my-game 1.1.0 <revision> --request=my-game-rollback-01`。回退不逆转已完成的对局、存档或账号变化。旧版必须能读取新存档。
-- 只维护或下架时可以 `maintain my-game - <revision> 0`。清理后执行 `offline my-game - <新revision>`，或明确 promote 一个健康版本恢复。`activate` 和 `disable` 快捷命令已关闭。`pause / resume <游戏ID> <版本>` 仅暂停或恢复规则计算，不能替代维护。
+- 只维护或下架时可以 `maintain my-game - <revision> 0`。清理后执行 `offline my-game - <新revision>`，或明确 promote 一个健康版本恢复。`pause / resume <游戏ID> <版本>` 仅暂停或恢复规则计算，不能替代维护。
 - 所有转换在单个短事务内校验 revision。给每次转换不同的 `--request=` 标识，限 1 至 100 位字母、数字、点、横线和下划线。结果未知时按原参数和原标识重试。ID_REUSED 表示参数不一致。STALE_DEPLOYMENT 要重新读取 plan。ROOMS_PENDING 需等待释放。NEED_MAINTENANCE 表示尚未处于可切换状态。
 - 成功后核对 plan、公开状态、版本 HTML、进入和重连，并检查另一款游戏未中断。保留历史域名、签名产物和媒体。不要为单游戏回退恢复整站数据库。
 

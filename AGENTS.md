@@ -2,6 +2,7 @@
 
 先读 [工程边界](docs/boundaries.md)、[接入协议](docs/integration.md) 和 [宿主协议](docs/protocol.md)。机器入口为 `/.well-known/nan-platform.json`。
 
+- 本仓库根目录以本文件为准。游戏的唯一源码路径是 `projects/<gameId>/`。不要另建仓库、嵌套 Git、子模块或维护另一份可写源码树。使用仓库内的 [Skill](.agents/skills/nan-tabletop-integration/SKILL.md)，独立交付时附同版工具包。
 - 先确认任务归属。游戏任务使用 `$nan-tabletop-integration`，只允许在获授权的 `projects/<gameId>/` 内修改。读取该目录的 AGENTS.md，核实 game.json 的 id 与目录名一致。参阅[单目录开发流程](docs/projects.md)。平台任务不修改游戏目录。
 - 一个游戏 PR 只涉及一款游戏。禁止统一 npm workspace、跨项目依赖、目录链接、共享 node_modules、共享密钥或构建产物。禁止游戏开发任务修改平台、其他游戏、运行库、预置版本、签名配置或管理权限。
 - 平台管理身份、好友、房间、邀请、控制权、恢复、数据库与执行边界。禁止导入游戏源码、扫描开发目录、在平台进程中执行上传代码或按游戏 ID 定制业务逻辑。

@@ -8,7 +8,7 @@ discovery.resources 提供资源版本、Schema、SDK 和[资源手册](resource
 
 ## 1　传输和身份
 
-所有业务路径以 `/api/v1/` 开头。`GET state` 支持匿名浏览。其余接口均为 POST，发送 `Content-Type: application/json` 和 JSON 对象，空对象写 `{}`。浏览器从宿主同源调用，自动发送 Cookie 和 Origin。命令行测试自行保存 Cookie 并发送配置的完整 Origin。服务不向跨域脚本开放凭证读取。常规请求上限 32 KiB，games/upload 上限 512 KiB。成功 HTTP 200 直接返回对应对象，错误使用统一结构。
+所有业务路径以 `/api/v1/` 开头。`GET state` 与 `GET games/status` 支持匿名浏览。实时通知走 `/api/v1/live` 的 WebSocket 升级。其余业务操作使用 POST，发送 `Content-Type: application/json` 和 JSON 对象，空对象写 `{}`。浏览器从宿主同源调用，自动发送 Cookie 和 Origin。命令行测试自行保存 Cookie 并发送配置的完整 Origin。服务不向跨域脚本开放凭证读取。常规请求上限 32 KiB，games/upload 上限 512 KiB。成功 HTTP 200 直接返回对应对象，错误使用统一结构。
 
 ```json
 {
