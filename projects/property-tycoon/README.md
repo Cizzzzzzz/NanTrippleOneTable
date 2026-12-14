@@ -30,7 +30,7 @@ npm start
 
 建房后，地块中央的地标换成对应街区的微缩建筑。上方保留业主席位与路名，下方保留地价并标注栋数或酒店。棋子靠右排列。点开地契能看大图、产权与实际租金。「管理地产」列表同步显示缩略图。
 
-七组建筑沿用棋盘的矢量绘制方式，按房屋数量组合。造型、朝向和树木只参与显示。建房时的短动画可随系统减少动态效果设置关闭。版本 0.3.0 的旧局继续使用原界面。
+七组建筑沿用棋盘的矢量绘制方式，按房屋数量组合。造型、朝向和树木只参与显示。建房时的短动画可随系统减少动态效果设置关闭。对局使用开局版本，维护截止后回到原好友房。
 
 ## 游戏内容
 
@@ -51,4 +51,4 @@ npm start
 
 ## 交付给平台维护者
 
-按[接入文档](https://table.2b81adad.nip.io/integration.md)和[发布边界](https://table.2b81adad.nip.io/boundaries.md)交付。确认分配的 ID 为 `property-tycoon`，用独立检出的源码构建和核验。签名环境通过 `NAN_SIGNING_KEY` 指向已登记的本项目 Ed25519 私钥，运行 `npm run sign`。移交 `dist/release.json`、`dist/release.sig`、文件摘要及本版本验证记录。公钥经单独核对后绑定。私钥留在签名环境，普通开发者无需持有。更新时同步递增清单、npm 包和锁文件版本，再重新验收。
+按[接入文档](https://table.2b81adad.nip.io/integration.md)和[发布边界](https://table.2b81adad.nip.io/boundaries.md)交付。确认分配的 ID 为 `property-tycoon`，用独立检出的源码构建和核验。签名环境通过 `NAN_SIGNING_KEY` 指向已登记的本项目 Ed25519 私钥，运行 `npm run sign`。移交 `dist/release.json`、`dist/release.sig`、文件摘要及本版本验证记录。沿用已核验的公钥绑定，普通升级不重复绑定。私钥留在签名环境，普通开发者无需持有。更新时同步递增清单、npm 包和锁文件版本，再重新验收。
