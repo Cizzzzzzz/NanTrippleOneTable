@@ -8,7 +8,7 @@ discovery.resources 提供资源版本、Schema、SDK 和[资源手册](resource
 
 ## 1　传输和身份
 
-所有业务路径以 `/api/v1/` 开头。`GET state` 与 `GET games/status` 支持匿名浏览。实时通知走 `/api/v1/live` 的 WebSocket 升级。其余业务操作使用 POST，发送 `Content-Type: application/json` 和 JSON 对象，空对象写 `{}`。浏览器从宿主同源调用，自动发送 Cookie 和 Origin。命令行测试自行保存 Cookie 并发送配置的完整 Origin。服务不向跨域脚本开放凭证读取。常规请求上限 32 KiB，games/upload 上限 512 KiB。成功 HTTP 200 直接返回对应对象，错误使用统一结构。
+所有业务路径以 `/api/v1/` 开头。`GET state` 与 `GET games/status` 支持匿名浏览。实时通知走 `/api/v1/live` 的 WebSocket 升级。其余业务操作使用 POST，发送 `Content-Type: application/json` 和 JSON 对象，空对象写 `{}`。浏览器从宿主同源调用，自动发送 Cookie 和 Origin。命令行测试自行保存 Cookie 并发送配置的完整 Origin。服务不向跨域脚本开放凭证读取。常规请求上限 32 KiB，games/sync 上限 1 KiB。成功 HTTP 200 直接返回对应对象，错误使用统一结构。
 
 ```json
 {
@@ -23,9 +23,9 @@ discovery.resources 提供资源版本、Schema、SDK 和[资源手册](resource
 fields 只在参数校验失败时出现。客户端依据 code 分支，中文 message 用于展示。OpenAPI x-access 的 public 为注册与登录，optional 为匿名可请求，member 为有会话且满足具体资源条件，host 为当前房主，player 为开局参与者。未登录时 state 中 me 与 room 为 null，私有列表为空。
 
 - 注册账号为 3 至 24 位 ASCII 字母、数字、下划线，大小写不敏感。密码 8 至 128 个代码单元，昵称 1 至 18 个，头像为 0 至 7。注册成功直接登录，Cookie 有效 7 天，数据库只保留令牌摘要。`logout` 可传 `{"all":true}` 注销所有设备。
-- `GET state` 返回 me、games、friends、room、invitations、history、applications。history 取最近 30 份本人的已结束记录，applications 仅自己的最近 30 条。游戏 iframe 无权调用这些接口。普通玩家身份只在房间成员和好友等授权范围共享，局内 SDK 使用按游戏映射的 ID。
+- `GET state` 返回 me、games、friends、room、invitations、history。history 取最近 30 份本人的已结束记录。游戏 iframe 无权调用这些接口。普通玩家身份只在房间成员和好友等授权范围共享，局内 SDK 使用按游戏映射的 ID。
 - `GET /health` 检查进程与数据库连通。发现文档、SDK、Schema 和 OpenAPI 是公开资源。注册、登录、动作等请求不要写入反向代理的请求体日志。
-- 当前每分钟限制包括单来源注册和登录合计 30 次、上传 12 次、全部业务接口 6000 次，每账号 1200 次，聊天、入房申请、房内邀请、好友申请、网址提交另各 30 次。基于直连来源，代理部署需在边缘额外限速。并发密码派生上限 3。限额在进程内维护。
+- 当前每分钟限制包括单来源注册和登录合计 30 次、发布者签名接口 60 次、全部业务接口 6000 次，每账号 1200 次，聊天、入房申请、房内邀请、好友申请另各 30 次。基于直连来源，代理部署需在边缘额外限速。并发密码派生上限 3。限额在进程内维护。
 
 ## 2　典型请求顺序
 

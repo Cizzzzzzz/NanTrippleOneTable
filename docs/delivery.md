@@ -13,11 +13,11 @@
 | 更新 | 非特权独立进程 | 验签、下载、暂存、预检、空闲切换、记录结果 |
 | 证书 | 独立受信助手 | 验证限时签名票据，只为固定域下的 32 位摘要子域配置 HTTPS |
 
-普通开发者通过 fork 和 PR 贡献，禁止授予仓库级写权限。main 保护应要求 gate 和 CODEOWNERS 审核，禁止强推和删除。平台管理员承担管理员例外的责任。构建中运行的项目代码不可信，CI 成功不能替代人工审核。当前 local 规则执行模式只发布已审查信任的规则。普通网页及固定 HTTPS 外站仍按[人工流程](game-updates.md)办理。
+普通开发者通过 fork 和 PR 贡献，禁止授予仓库级写权限。main 保护应要求 gate 和 CODEOWNERS 审核，禁止强推和删除。平台管理员承担管理员例外的责任。构建中运行的项目代码不可信，CI 成功不能替代人工审核。当前 local 规则执行模式只发布已审查信任的规则。所有提交均经过 GitHub PR。静态与固定 HTTPS 外站复用公共模板，由维护者[核验 CI 网页产物](game-updates.md)并安排开放。
 
 ## CI
 
-[Platform](../.github/workflows/verify.yml) 使用 Git 提交差异计算范围。一个游戏 PR 只能改 projects 下的一个 ID。游戏任务仅检出本游戏、独立检查器和候选收集脚本。新游戏或版本变化要求 compatibility。测试通过后 main 生成 `candidate-<id>-<commit>-<release.json SHA256>`，保留 30 天。仅含 candidate.json、release.json 和引用的 resources。静态和外站只验证接入。可从 Actions → Platform → Run workflow 选择 main 并输入一个 ID 重新构建。未增加版本的重建可供复核，不能覆盖发布版本。gate 检查所有适用任务。
+[Platform](../.github/workflows/verify.yml) 使用 Git 提交差异计算范围。一个游戏 PR 只能改 projects 下的一个 ID。游戏任务仅检出本游戏、独立检查器和候选收集脚本。新游戏或版本变化要求 compatibility。测试通过后 main 生成 `candidate-<id>-<commit>-<release.json SHA256>`，保留 30 天。仅含 candidate.json、release.json 和引用的 resources。静态和外站同样提交单目录 PR，成功合入 main 后生成 web-<id>-<commit>-<SHA256>，仅含 web.json。可从 Actions → Platform → Run workflow 选择 main 并输入一个 ID 重新构建。未增加版本的重建可供复核，不能覆盖发布版本。gate 检查所有适用任务。
 
 平台变更独立构建、运行测试、检查模板和生产包。在站点源码根目录执行 `npm ci`、`npm run build`、`npm test`、`npm run production -- <唯一标签>`，得到 output/production-标签。CI 产物为 `platform-<commit>` 中的 platform.tgz。白名单见 [production.js](../tools/production.js)，仅入口 HTML、运行时脚本、精确匹配的构建资源、SDK、公开文档、迁移、管理工具、精简锁文件和校验清单。服务器执行 `sha256sum -c SHA256SUMS` 和 `npm ci --ignore-scripts --omit=dev`。运行依赖仅 ws 和 zod。平台版本单独审核和维护，游戏更新器没有替换平台的权限。
 

@@ -67,7 +67,6 @@ const lobby = obj({
   history: z.array(
     obj({ id, game: gameId, version, seat: int, score: int.nullable(), reason: str, ended: int }),
   ),
-  applications: z.array(obj({ id, status: str, manifest, created: int, upload: bool })),
 })
 const actor = obj({ id: str, name: str, avatar: int, seat: int.nullable() })
 export const view = obj({
@@ -208,16 +207,6 @@ export const api = {
     obj({ ...control, slot, revision: int.positive() }),
     ok,
     'player',
-  ),
-  'games/submit': spec(
-    '提交独立网页版本待审，要求 HTTPS 入口',
-    manifest.required({ entry: true }),
-    obj({ id }),
-  ),
-  'games/upload': spec(
-    '提交静态客户端包，等待审核',
-    obj({ manifest: manifest.omit({ entry: true }), files }),
-    obj({ id }),
   ),
 }
 export const errorBody = obj({ error: obj({ code: str, message: str, fields: z.array(str).optional() }) })

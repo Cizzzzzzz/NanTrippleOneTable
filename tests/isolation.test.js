@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { openStore } from '../server/db.js'
 import { bind, installSigned } from '../server/packages.js'
-import { publish, release } from '../server/catalog.js'
+import { hash } from '../server/security.js'
+import { stageWeb, release } from '../server/catalog.js'
 import { createRuntime, execute } from '../server/runtime.js'
 
 const input = { op: 'setup', seats: [1] }
@@ -53,7 +54,11 @@ scenario('签名按工程绑定，拒绝伪造目标、替换内容、公钥复�
   assert.throws(() => a.deploy(make(b.id), b.id), { code: 'BAD_SIGNATURE' })
   assert.throws(() => a.deploy(make(b.id)), { code: 'WRONG_PROJECT' })
   assert.throws(() => b.deploy(make(b.id), b.id, true), { code: 'BAD_SIGNATURE' })
-  assert.throws(() => publish(db, { ...x.manifest, entry: 'https://example.org/' }), { code: 'NOT_OWNER' })
+  const commit = '1'.repeat(40)
+  const web = Buffer.from(
+    JSON.stringify({ commit, manifest: { ...x.manifest, entry: 'https://example.org/' }, files: null }),
+  )
+  assert.throws(() => stageWeb(db, x.manifest.id, commit, hash(web), web), { code: 'NOT_OWNER' })
   assert.throws(() => a.deploy({ ...x, files: { ...x.files, 'client.js': 'changed' } }), {
     code: 'IMMUTABLE',
   })

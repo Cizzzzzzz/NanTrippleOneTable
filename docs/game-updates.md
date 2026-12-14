@@ -4,7 +4,7 @@
 
 ## 开发者主动同步
 
-迁移 006 增加签名游戏的自动交付。先从目标大厅 `/.well-known/nan-platform.json` 读取 `updates.enabled`、`sync`、`signature`、`intervalHours` 和 `policy`。未启用时使用下方手工流程。普通网页提交和外站继续走独立审核。单游戏 PR 合入 main 产生未签名候选，源码合并不授权上线。审批前必须验证真实对局、素材、脚本和存档。签名包及所有公开资源会进入同一公开仓库的 nan-delivery 分支，不可包含秘密。
+迁移 006 增加签名游戏的自动交付。先从目标大厅 `/.well-known/nan-platform.json` 读取 `updates.enabled`、`sync`、`signature`、`intervalHours` 和 `policy`。未启用时使用下方手工流程。所有游戏通过 GitHub PR 提交，静态和外站由维护者审核 CI 网页候选。单游戏 PR 合入 main 产生未签名候选，源码合并不授权上线。审批前必须验证真实对局、素材、脚本和存档。签名包及所有公开资源会进入同一公开仓库的 nan-delivery 分支，不可包含秘密。
 
 从成功的 Platform 运行下载本游戏的 candidate 压缩包。核对名称中的 ID、提交 SHA 和 release.json 的 SHA-256。解压到本项目独立交付目录，检查 candidate.json 和内容。只在自己的可信签名环境使用 Skill 自带脚本，替换下方示例值。不要在运行未知构建脚本的机器上使用私钥。
 
@@ -38,7 +38,7 @@ node "$KIT/scripts/sync.mjs" status my-game "$PROJECT_KEY" https://play.example.
 - 开发者只在 [单游戏目录](https://github.com/infinityyf/NanTrippleOneTable/blob/main/docs/projects.md) `projects/<gameId>/` 或它的独立副本内构建和测试。签名由该项目获授权的环境完成。使用固定项目 ID、新版本号和自己的 Ed25519 密钥。交付 `release.json`、`release.sig`、引用的同级 `resources/`、摘要、兼容声明、测试记录与回退说明。禁止把私钥、数据库、兄弟工程或 node_modules 打入发布包。
 - 已签名的 v1 旧包仍可用。新规则工程在包顶层声明 `"compatibility":{"saveSchema":2,"reads":[1,2],"notes":"兼容读取第一版进度"}`。saveSchema 是本版写出的正整数格式号，reads 为 1 至 32 个正整数，须包含自己。notes 可省略，最多 500 字符。版本号和存档格式号独立。详情见 [Schema](release.schema.json)。
 - 如需独立更新大厅封面，随资源清单交付可公开的 `boot/cover.webp`。未提供则沿用已有封面或主题。媒体按内容地址缓存，暂存后媒体对象也可能按哈希读取，严禁放入秘密或私牌数据。
-- 纯网页包由平台审核 `approve`，固定 HTTPS 外站也可由维护者 `publish`。两者只暂存。外站必须使用独立不可变的版本 URL，先人工检查来源、嵌入和回退可达性，在 verify、maintain、promote 或 rollback 时附 `--reviewed`。外站应用自己的发布和可用性由作者负责。
+- 复用公开模板的静态和外站项目统一从网站仓库 main 上成功的 Platform 运行下载 web-<id>-<commit>-<sha256>。维护者独立核对授权、合入的 PR、提交 SHA、文件内容及产物名中的摘要，再执行 `node tools/admin.js stage-web <id> <commit> <sha256> ./web.json --reviewed`。这一步只暂存，不能直接开放。外站必须使用独立不可变的版本 URL，先人工检查来源、嵌入和回退可达性，在 verify、maintain、promote 或 rollback 时附 `--reviewed`。外站应用自己的发布和可用性由作者负责。
 - 维护者独立核对项目授权、签名身份、代码、素材、私密信息、性能与回退方案，先在隔离实例演练。禁止把运维命令开放为游戏 SDK 或公开写接口。申请获批与上线是两步。
 
 ## 发布命令

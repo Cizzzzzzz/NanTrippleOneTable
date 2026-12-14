@@ -84,6 +84,11 @@ output(
     {
       name: 'NanTrippleOne',
       protocol: 1,
+      submissions: {
+        method: 'github-pr',
+        repository: 'https://github.com/infinityyf/NanTrippleOneTable',
+        directory: 'projects/{gameId}/',
+      },
       apiBase: '/api/v1/',
       openapi: '/openapi.json',
       sdk: '/sdk/client.js',

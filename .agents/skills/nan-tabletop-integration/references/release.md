@@ -6,4 +6,4 @@
 - 执行端读取 globalThis.nanInput。op=setup 含 seats。op=project 另含 state。op=act 再含 seat、action。标准输出仅一个 JSON `{state,views,out}` 或 `{error:{code,message}}`。views 顺序为观众、每个真实席位。out 是空对象、`{private:true}` 或 `{scores:[...]}`。私密步骤只改本席视图。结算分按 seats 对应安全整数。局面上限 512 KiB，完整响应 2 MiB。工作进程随请求结束。
 - dist/release.json 含 format=1、manifest、files、worker 和 contract。manifest 无 entry。files 为三件静态文件，worker 是单文件 ESM 源码。contract 含 min、max、action 和 view 两份 JSON Schema。整个 JSON 上限 2 MiB。可选 resources 字段见[资源规范](resources.md)，媒体文件随包分目录交付。参考 [构建脚本](../assets/starter/build.js)。宿主负责按版本运行和提交，禁止在数据库事务外自行写入平台数据。
 - 版本发布后不可改写，修复也要提升 game.json 与 package.json 版本并更新锁文件。发布时旧局只继续到维护截止，由宿主统一回房。个人存档跨版本共享，按[更新清单](updates.md)在发布包顶层声明 compatibility。
-- 平台维护者按项目核对 Ed25519 公钥。首次经授权可执行 `npm run keygen`，私钥仅保留在本项目签名环境。签名任务用 NAN_SIGNING_KEY 指向私钥，执行 `npm run sign`，交付 dist/release.json 与 dist/release.sig。不能改动已签名包的字节。签名只证明来源，平台需另行审核。普通网页上传不接受服务端代码。
+- 平台维护者按项目核对 Ed25519 公钥。首次经授权可执行 `npm run keygen`，私钥仅保留在本项目签名环境。签名任务用 NAN_SIGNING_KEY 指向私钥，执行 `npm run sign`，交付 dist/release.json 与 dist/release.sig。不能改动已签名包的字节。签名只证明来源，平台需另行审核。普通网页 PR 仅可使用公开模板。

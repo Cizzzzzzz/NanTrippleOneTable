@@ -83,7 +83,6 @@ const tabs = [
   ['home', '游戏大厅', 'squares-four'],
   ['room', '我的房间', 'armchair'],
   ['friends', '好友', 'users-three'],
-  ['dev', '开发者', 'code'],
 ]
 const joinGame = async (matchId) => {
   const data = await call('matches/claim', { matchId })
@@ -245,7 +244,7 @@ function App() {
   const notices = data.invitations.length + data.friends.filter((f) => f.status === 'incoming').length
   const maintenance = data.catalog?.find((g) => g.id === r?.game?.id && g.mode !== 'online')
   const common = { maintenance, data, r, me, owner, guard, roomId, mutate, open, run, note, choose, protect }
-  const home = !me || !['room', 'friends', 'account', 'dev'].includes(tab)
+  const home = !me || !['room', 'friends', 'account'].includes(tab)
   return (
     <>
       <header class="top">
@@ -259,7 +258,7 @@ function App() {
           <nav>
             {tabs.map(([k, label, i]) => (
               <button
-                class={tab === k ? 'current' : ''}
+                class={(home ? k === 'home' : tab === k) ? 'current' : ''}
                 onClick={() => (k === 'home' ? go(k) : protect(() => go(k)))}
               >
                 <Icon i={i} size={18} />
@@ -294,8 +293,6 @@ function App() {
           <Friends {...common} />
         ) : tab === 'account' ? (
           <Account {...common} logout={logout} />
-        ) : tab === 'dev' ? (
-          <Developer {...common} />
         ) : (
           <Room {...common} />
         )}
@@ -964,103 +961,5 @@ function Account({ data, me, note, mutate, logout }) {
     </div>
   )
 }
-function Developer({ data, mutate, note }) {
-  const [upload, setUpload] = useState(false)
-  const [templates, setTemplates] = useState([])
-  useEffect(() => {
-    fetch('/.well-known/nan-platform.json')
-      .then((r) => r.json())
-      .then((d) => setTemplates(d.drivers.map((t) => t.id)))
-      .catch(() => note('公共规则暂不可用'))
-  }, [])
-  async function submit(e) {
-    const input = read(e)
-    if (!upload) return mutate('games/submit', { ...input, sdk: 1 }, () => note('已提交审核'))
-    const selected = [...e.currentTarget.elements.files.files]
-    delete input.files
-    if (selected.reduce((sum, f) => sum + f.size, 0) > 490000) return note('请选择小于 490 KB 的静态文件')
-    const files = Object.fromEntries(await Promise.all(selected.map(async (f) => [f.name, await f.text()])))
-    if (
-      !files['index.html'] ||
-      !files['client.js'] ||
-      selected.some((f) => !['index.html', 'client.js', 'game.css'].includes(f.name))
-    )
-      return note('请同时选择 index.html 和 client.js，可选 game.css')
-    mutate('games/upload', { manifest: { ...input, sdk: 1 }, files }, () => note('已提交静态包，等待审核'))
-  }
-  return (
-    <div class="columns">
-      <section class="pane">
-        <h2>游戏接入</h2>
-        <p>
-          提交独立部署的 HTTPS 游戏页面。页面需要允许平台嵌入，使用浏览器 SDK
-          获取局内视图和提交操作。自定义规则在独立游戏工程构建签名，由平台维护者审核、暂存和预检。审核通过后，平台会单独安排开放。
-        </p>
-        <div class="actions">
-          <a class="button" href="/openapi.json" target="_blank" rel="noreferrer">
-            OpenAPI
-          </a>
-          <a class="button" href="/sdk/client.js" download>
-            下载 SDK
-          </a>
-          <a class="button" href="/integration.md" target="_blank" rel="noreferrer">
-            接入文档
-          </a>
-          <a class="button" href="/boundaries.md" target="_blank" rel="noreferrer">
-            工程边界
-          </a>
-          <a class="button" href="/game-updates.md" target="_blank" rel="noreferrer">
-            独立更新规范
-          </a>
-        </div>
-        <h3>我的提交</h3>
-        {data.applications.map((a) => (
-          <div class="line">
-            <b>
-              {a.manifest.name} · {a.manifest.version}
-            </b>
-            <small>{{ pending: '待审核', approved: '审核通过', rejected: '已拒绝' }[a.status]}</small>
-          </div>
-        ))}
-        {!data.applications.length && <small>暂无提交</small>}
-      </section>
-      <form class="pane" onSubmit={submit}>
-        <h3>登记游戏版本</h3>
-        <div class="actions">
-          <button type="button" class={!upload ? 'primary' : ''} onClick={() => setUpload(false)}>
-            外部网址
-          </button>
-          <button type="button" class={upload ? 'primary' : ''} onClick={() => setUpload(true)}>
-            静态包
-          </button>
-        </div>
-        {Object.entries({
-          id: '游戏标识，如 my-table',
-          version: '版本号，如 1.0.0',
-          name: '游戏名称',
-          genre: '分类',
-          description: '简介',
-        }).map(([name, title]) => (
-          <input name={name} required placeholder={title} aria-label={title} />
-        ))}
-        {upload ? (
-          <label>
-            index.html、client.js 和可选 game.css
-            <input type="file" name="files" multiple required accept=".js,.html,.css" />
-          </label>
-        ) : (
-          <input required name="entry" type="url" placeholder="HTTPS 游戏入口" />
-        )}
-        <select name="driver" aria-label="已安装规则" required>
-          {templates.map((d) => (
-            <option value={d}>{d}</option>
-          ))}
-        </select>
-        <button class="primary">提交审核</button>
-      </form>
-    </div>
-  )
-}
-
 const matchId = location.pathname.split('/play/')[1]
 render(matchId ? <Play matchId={matchId} /> : <App />, document.getElementById('app'))

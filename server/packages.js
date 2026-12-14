@@ -47,7 +47,12 @@ export function bind(db, id, key) {
   gameId.parse(id)
   const publicKey = createPublicKey(key)
   ensure(publicKey.asymmetricKeyType === 'ed25519', 'BAD_KEY', '需要 Ed25519 公钥')
-  ensure(!db.one('SELECT 1 FROM game_owners WHERE game=?', id), 'NOT_OWNER', '此 ID 已归属网页作者')
+  ensure(
+    !db.one('SELECT 1 FROM game_owners WHERE game=?', id) &&
+      !db.one("SELECT 1 FROM deployment_events WHERE game=? AND kind='web-review'", id),
+    'NOT_OWNER',
+    '此 ID 已归属网页工程',
+  )
   const pem = publicKey.export({ type: 'spki', format: 'pem' })
   ensure(
     !db.one('SELECT 1 FROM publisher_keys WHERE game=? OR public_key=?', id, pem),

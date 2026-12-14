@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { sweep } from '../server/lobby.js'
-import { publish } from '../server/catalog.js'
+import { stageWeb } from '../server/catalog.js'
+import { hash } from '../server/security.js'
 import { samples } from '../tools/samples.js'
 import { execute } from '../server/runtime.js'
 let leak = false
@@ -245,7 +246,7 @@ test('跨站桌游平台 · HTTP 和 SQLite 集成', {skip: !existsSync('samples
     })
     await a('matches/abort', solo)
   })
-  await t.test('第三方版本需审核，禁止重复覆盖已发布清单', async () => {
+  await t.test('大厅关闭投稿入口，GitHub 网页候选须预检后开放', async () => {
     const manifest = {
       ...game('new-table'),
       name: '新桌',
@@ -255,22 +256,37 @@ test('跨站桌游平台 · HTTP 和 SQLite 集成', {skip: !existsSync('samples
       sdk: 1,
       entry: 'https://game.example.org/v1/',
     }
-    await a('games/submit', { ...manifest, entry: 'http://example.org/' }, 400)
-    await a('games/submit', manifest)
     const { entry, ...local } = manifest
     const files = { 'index.html': 'hello', 'client.js': '// ok' }
-    await a('games/upload', { manifest: local, files: { ...files, 'server.js': 'no' } }, 400)
-    await a('games/upload', { manifest: { ...local, id: 'new-local' }, files })
-    assert.ok((await a('state')).applications.some((x) => x.upload && x.status === 'pending'))
+    for (const [op, body] of [
+      ['games/submit', manifest],
+      ['games/upload', { manifest: local, files }],
+    ]) {
+      await a(op, body, 404)
+      await client()(op, body, 404)
+      assert(!Object.hasOwn(api, op))
+    }
+    assert.equal(app.db.one('SELECT count(*) n FROM applications').n, 0)
+    assert(!Object.hasOwn(await a('state'), 'applications'))
     assert.equal((await a('state')).games.length, 3)
-    app.db.transaction(() => publish(app.db, manifest, { author: alice.id }))
+    const commit = '1'.repeat(40)
+    const pack = (m, files = null) => Buffer.from(JSON.stringify({ commit, manifest: m, files }))
+    const stage = (m, files = null) => stageWeb(app.db, m.id, commit, hash(pack(m, files)), pack(m, files))
+    assert.throws(() => stageWeb(app.db, manifest.id, commit, 'wrong', pack(manifest)), {
+      code: 'BAD_DIGEST',
+    })
+    assert.throws(() => stageWeb(app.db, 'other-id', commit, hash(pack(manifest)), pack(manifest)), {
+      code: 'WRONG_PROJECT',
+    })
+    assert.throws(() => stage(local, { ...files, 'server.js': 'void 0' }))
+    assert.throws(() => stage(manifest, files), { code: 'INVALID' })
+    assert.throws(() => stage({ ...manifest, id: 'dice' }), { code: 'NOT_OWNER' })
+    stage({ ...local, id: 'new-local' }, files)
+    stage(manifest)
     assert.equal((await a('state')).games.length, 3)
     await promote(app.db, manifest.id, manifest.version)
     assert.equal((await a('state')).games.length, 4)
-    assert.throws(() =>
-      app.db.transaction(() => publish(app.db, { ...manifest, name: '其他' }, { author: alice.id })),
-    )
-    assert.throws(() => app.db.transaction(() => publish(app.db, manifest, { author: bob.id })))
+    assert.throws(() => stage({ ...manifest, name: '其他' }), { code: 'IMMUTABLE' })
   })
   await t.test('持续离线转让房主、退房、会话撤销与完整性', async () => {
     app.db.transaction(() =>

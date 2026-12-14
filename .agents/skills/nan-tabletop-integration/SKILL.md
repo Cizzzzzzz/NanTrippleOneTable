@@ -7,6 +7,8 @@ description: 在独立游戏工程中接入 NanTrippleOne（南桌游社）平�
 
 ## 先确定所有权
 
+统一通过 GitHub 单游戏 PR 提交新增及修改。普通贡献者提交 PR 和测试说明即可，后续的签名、主动检查、审批和发布由有对应权限的负责人处理。大厅不接收游戏投稿。
+
 按 [NanTrippleOneTable](https://github.com/infinityyf/NanTrippleOneTable) 仓库内的同版 Skill 和 AGENTS.md 确定工程路径。本机集合中先进入含网站 AGENTS.md 的 `platform/`，直接克隆的网站从仓库根目录开始。`projects/<gameId>/` 是唯一开发目录。先核对分配记录、目录名与 game.json 的 id。只在授权的一个游戏工程内工作。根据用户指定的工程、已有 `game.json` 或已分配的游戏 ID 确认目标。多项目工作区中没有明确目标时先确认。新游戏使用 `projects/<gameId>/` 新目录，无需另建远端或嵌套 .git。独立分发的工程直接以其根目录工作。一次 PR 只修改一个游戏目录。不得改平台、别的游戏、公共模板、运行数据库、管理命令、共享依赖或发布密钥。禁止向上引用源码、软链接、共用 node_modules 或跨工程写产物。SDK 用本项目锁定的版本或副本。协议缺能力时在交付说明中列出提案，保持当前兼容部分可运行。
 
 ## 获取公开契约
@@ -15,7 +17,7 @@ description: 在独立游戏工程中接入 NanTrippleOne（南桌游社）平�
 
 ## 选择路径
 
-- 已有桌规只需要新界面时，用公开模板和 SDK，交付 `game.json` 及静态文件或固定的 HTTPS 入口。已有网页保留自己的框架、构建和部署方式。见[客户端与上传限制](references/contract.md)。
+- 已有桌规只需要新界面时，用公开模板和 SDK，交付 `game.json` 及静态文件或固定的 HTTPS 入口。已有网页保留自己的框架、构建和部署方式。见[客户端与交付限制](references/contract.md)。
 - 自定义玩法自行维护规则、渲染、依赖锁和测试。新建 Node 工程可用 `node .agents/skills/nan-tabletop-integration/scripts/new-game.mjs projects/my-table my-table`（两处 my-table 都换为已分配 ID，独立分发时使用 Skill 的实际路径和新目录）。脚本只会创建新目录，内含自足的计分示例。修改名称、界面、规则、人数和动作，替换示例测试。已有工程按[规则与发布](references/release.md)适配，避免覆盖文件。
 - SDK 仅传局内视图。保持 `onView` 可重复执行，控制权丢失、观众或结算时禁用操作。使用当前 window 和唯一命令号，结果未知先查回执。私密视图仅生成给当前席位。退出调用 `back()`。
 

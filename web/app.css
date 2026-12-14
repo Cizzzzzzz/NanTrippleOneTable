@@ -28,8 +28,7 @@ a {
 }
 button,
 input,
-select,
-.button {
+select {
   color: inherit;
   font: inherit;
   font-size: 14px;
@@ -39,7 +38,6 @@ select,
   padding: 10px 16px;
 }
 button,
-.button,
 .actions,
 .inline,
 .logo,
@@ -58,8 +56,7 @@ nav,
   align-items: center;
   gap: 10px;
 }
-button,
-.button {
+button {
   display: inline-flex;
   cursor: pointer;
   justify-content: center;
@@ -70,8 +67,7 @@ button,
     border-color 0.16s,
     transform 0.16s;
 }
-button:hover:not(:disabled),
-.button:hover {
+button:hover:not(:disabled) {
   border-color: #b4d6c577;
   background-color: #ffffff10;
 }

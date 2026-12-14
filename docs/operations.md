@@ -40,7 +40,7 @@
 | releases、game_owners | 已核准版本、入口、规则指纹、创作者 | game 与 version 组成主键，每款游戏至多一个当前版本 |
 | game_ops、release_site | 单游戏维护任务、修订号、截止时间与实例 HTTPS 游戏来源 | 一个游戏一份维护状态，发布 CLI 复用实例来源 |
 | release_checks、deployment_events | 校验记录、公开时间、存档声明、封面、操作审计 | 发布转换按游戏与请求号幂等，matches.termination 记录维护中止原因 |
-| applications、bundles | 待审内容和按版本保存的页面 | 批准后分配摘要并暂存。首次开放后才可访问游戏入口 |
+| applications、bundles | 历史申请存档和按版本保存的页面 | 历史申请只保留数据，不再用于提交或审批。首次开放后才可访问游戏入口 |
 | resource_packs、resource_objects | 每版资源清单和按游戏分区的媒体索引 | 对象存放在与数据库相邻的 .assets 目录，按内容哈希复用 |
 | engines、templates、publisher_keys | 每版的规则副本、公共模板、工程公钥 | 规则按游戏与版本定位，公钥一对一绑定 |
 | matches | 每场游戏的完整受限状态、已提交的观众与逐席投影、窗口、开始结束时间、结束原因 | 单房只允许一个未结束对局。严格引用 game 与 version |
@@ -56,17 +56,14 @@
 
 ```powershell
 npm run platform -- list
-npm run platform -- inspect <申请ID>
-npm run platform -- approve <申请ID>
-npm run platform -- reject <申请ID>
-npm run platform -- publish ./path/to/game.json
+npm run platform -- stage-web <游戏ID> <提交SHA> <制品SHA256> ./web.json --reviewed
 npm run platform -- plan <游戏ID>
 npm run platform -- verify <游戏ID> <版本>
 npm run platform -- backup ./data/backup-001.sqlite
 ```
 
-- list 显示版本、激活标志和待审申请。inspect 仅输出内容。检查归属、页面、规则、资源和固定域名后再选择批准或拒绝。publish 供维护者直接登记含 entry 的外部清单。首个获批作者取得该游戏 ID 的提交归属，官方预置 ID 不可被其他作者接管。
-- approve、publish、stage 或其别名 install 都只暂存。按[单款游戏维护手册](game-updates.md)执行预检、维护、释放、开放、下架或回退。使用与平台一致的服务账号和环境。
+- list 显示版本与激活标志。静态与外站候选只从合入 main 的单游戏 GitHub PR 获取，按[交付规范](delivery.md)核对作者、目录、版本、来源和摘要。
+- stage-web、stage 或其别名 install 都只暂存。按[单款游戏维护手册](game-updates.md)执行预检、维护、释放、开放、下架或回退。使用与平台一致的服务账号和环境。
 - 托管版本指纹覆盖清单、静态文件、规则、契约与存档声明。清单中的 bundleId 还绑定资源索引。独立外站仍需自行保证 URL 内容不可变。规则包的验签安装、暂停和恢复按 [工程边界](boundaries.md) 操作。
 
 ### 004 到 005

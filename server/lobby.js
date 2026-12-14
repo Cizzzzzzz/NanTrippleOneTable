@@ -1,7 +1,7 @@
 import { admit, catalogStatus } from './operations.js'
 import { randomInt } from 'node:crypto'
 import { ensure, uid, secret, hash } from './security.js'
-import { driverFor, release } from './catalog.js'
+import { release } from './catalog.js'
 import { startMatch, matchCall, finish } from './matches.js'
 
 const profile = 'id,login,name,avatar'
@@ -45,7 +45,7 @@ function getState({ db, user, room, now, online }) {
       "SELECT manifest FROM releases r JOIN game_ops o ON r.game=o.game WHERE active=1 AND mode='online' ORDER BY published,r.game",
     )
     .map((r) => JSON.parse(r.manifest))
-  const state = { me: null, games, room: null, friends: [], invitations: [], history: [], applications: [] }
+  const state = { me: null, games, room: null, friends: [], invitations: [], history: [] }
   if (!user) return state
   state.me = db.one('SELECT ' + profile + ' FROM users WHERE id=?', user)
   state.friends = db
@@ -72,12 +72,6 @@ function getState({ db, user, room, now, online }) {
      ON p.match=m.id WHERE uid=? AND ended IS NOT NULL ORDER BY ended DESC LIMIT 30`,
     user,
   )
-  state.applications = db
-    .all(
-      'SELECT id,status,manifest,created,bundle IS NOT NULL AS upload FROM applications WHERE author=? ORDER BY created DESC LIMIT 30',
-      user,
-    )
-    .map((row) => ({ ...row, upload: !!row.upload, manifest: JSON.parse(row.manifest) }))
   if (!room) return state
   const { id, code, host, game, version, updated } = room
   state.room = {
@@ -183,52 +177,6 @@ export function dispatch(c) {
     db.run('UPDATE users SET name=?,avatar=? WHERE id=?', b.name, b.avatar, user)
     notify.related(user)
     return ok
-  }
-  if (op === 'games/submit' || op === 'games/upload') {
-    const input = b.manifest ?? b
-    driverFor(db, input.driver)
-    const owner = db.one('SELECT author FROM game_owners WHERE game=?', input.id)
-    ensure(
-      !db.one('SELECT 1 FROM publisher_keys WHERE game=?', input.id) &&
-        (owner ? owner.author === user : !db.one('SELECT 1 FROM releases WHERE game=?', input.id)),
-      'NOT_OWNER',
-      '标识已被其他项目占用',
-      403,
-    )
-    ensure(
-      !db.one('SELECT 1 FROM releases WHERE game=? AND version=?', input.id, input.version),
-      'IMMUTABLE',
-      '版本已发布',
-    )
-    ensure(
-      !db.one(
-        "SELECT 1 FROM applications WHERE author=? AND status=? AND json_extract(manifest,'$.id')=? AND json_extract(manifest,'$.version')=?",
-        user,
-        'pending',
-        input.id,
-        input.version,
-      ),
-      'DUPLICATE',
-      '版本已提交',
-    )
-    ensure(
-      db.one("SELECT count(*) n FROM applications WHERE author=? AND status='pending'", user).n < 10,
-      'QUEUE_FULL',
-      '待审数量已达上限',
-      429,
-    )
-    const id = uid()
-    db.run(
-      'INSERT INTO applications VALUES(?,?,?,?,?,?)',
-      id,
-      user,
-      JSON.stringify(input),
-      'pending',
-      now,
-      b.files ? JSON.stringify(b.files) : null,
-    )
-    notify.user(user)
-    return { id }
   }
   if (op.startsWith('friends/')) return social(c)
   if (op.startsWith('invites/')) return invitations(c)

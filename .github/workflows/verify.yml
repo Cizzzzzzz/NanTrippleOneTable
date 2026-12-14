@@ -105,11 +105,13 @@ jobs:
           sparse-checkout: |
             /projects/${{ matrix.id }}/
             /.github/candidate.mjs
+            /.github/web-candidate.mjs
             /.agents/skills/nan-tabletop-integration/scripts/check.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: '24.13.0'
       - name: Check one static or external client
+        id: web_candidate
         if: contains(fromJSON(needs.changes.outputs.web), matrix.id)
         working-directory: projects/${{ matrix.id }}
         env:
@@ -117,6 +119,14 @@ jobs:
         run: |
           mode=$(node -p "Object.hasOwn(require('./game.json'),'entry') ? 'external' : 'static'")
           node "$GITHUB_WORKSPACE/.agents/skills/nan-tabletop-integration/scripts/check.mjs" . "$GAME_ID" "$mode"
+          node "$GITHUB_WORKSPACE/.github/web-candidate.mjs"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && contains(fromJSON(needs.changes.outputs.web), matrix.id)
+        with:
+          name: web-${{ matrix.id }}-${{ github.sha }}-${{ steps.web_candidate.outputs.sha256 }}
+          path: ${{ runner.temp }}/web.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Build and check one unsigned game
         id: candidate
         if: "!contains(fromJSON(needs.changes.outputs.web), matrix.id)"

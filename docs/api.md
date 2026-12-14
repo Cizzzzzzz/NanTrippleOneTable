@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|
 | POST | games/sync | publisher | 项目 Ed25519 签名请求检查已批准版本或读取上次任务，仅限本项目 | gameId, action, issuedAt, signature | gameId, pending, state, target, updated, detail |
 | GET | games/status | optional | 已发布游戏的运行状态与维护截止时间 | 无 | games |
-| GET | state | optional | 当前用户、目录、好友、房间和历史的统一快照 | 无 | me, games, room, friends, invitations, history, applications |
+| GET | state | optional | 当前用户、目录、好友、房间和历史的统一快照 | 无 | me, games, room, friends, invitations, history |
 | POST | register | public | 注册并签发当前浏览器会话 | login, password, name | ok |
 | POST | login | public | 登录并替换本浏览器会话 | login, password | ok |
 | POST | logout | member | 注销本次或全部登录 | all? | ok |
@@ -38,5 +38,3 @@
 | POST | saves/write | player | 按修订号写入本人存档 | matchId, controller, slot, revision, data | revision, data, updated |
 | POST | saves/list | player | 列出本游戏的存档槽 | matchId | slots |
 | POST | saves/delete | player | 按修订号删除本游戏的存档槽 | matchId, controller, slot, revision | ok |
-| POST | games/submit | member | 提交独立网页版本待审，要求 HTTPS 入口 | id, version, name, description, genre, driver, theme?, entry, sdk | id |
-| POST | games/upload | member | 提交静态客户端包，等待审核 | manifest, files | id |

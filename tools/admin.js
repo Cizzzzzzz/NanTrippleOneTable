@@ -2,7 +2,7 @@ import { join, dirname } from 'node:path'
 import { backup } from 'node:sqlite'
 import { existsSync, readFileSync } from 'node:fs'
 import { openStore } from '../server/db.js'
-import { publish } from '../server/catalog.js'
+import { stageWeb } from '../server/catalog.js'
 import { bind, installSigned, loadPacket } from '../server/packages.js'
 import { advance, plan, transition, record } from '../server/operations.js'
 import { verifyRelease } from '../server/preflight.js'
@@ -43,13 +43,10 @@ try {
     console.log('完成备份 ' + id)
   } else if (op === 'list') {
     console.table(db.all('SELECT game,version,active FROM releases'))
-    console.table(
-      db.all('SELECT id,author,manifest,length(bundle) AS size FROM applications WHERE status=?', 'pending'),
-    )
-  } else if (op === 'inspect') {
-    const row = db.one('SELECT * FROM applications WHERE id=?', id)
-    if (!row) throw Error('无此记录')
-    console.log(JSON.stringify({ ...row, bundle: JSON.parse(row.bundle) }, null, 2))
+  } else if (op === 'stage-web') {
+    if (arg3 !== '--reviewed') throw Error('请先核对 main 上的 CI 网页候选及授权')
+    const staged = stageWeb(db, id, ver, arg1, loadPacket(arg2))
+    emit({ staged, ...plan(db, id) })
   } else
     db.transaction(() => {
       if (op === 'bind') bind(db, id, readFileSync(ver))
@@ -63,25 +60,11 @@ try {
         if (!n) throw Error('无对应版本')
         db.run('UPDATE game_ops SET revision=revision+1 WHERE game=?', id)
         record(db, id, op, { version: ver })
-      } else if (op === 'approve' || op === 'reject') {
-        const row = db.one('SELECT * FROM applications WHERE id=? AND status=?', id, 'pending')
-        if (!row) throw Error('无待审核记录')
-        if (op === 'approve')
-          publish(db, JSON.parse(row.manifest), { author: row.author, bundle: row.bundle })
-        db.run(
-          'UPDATE applications SET status=?,bundle=NULL WHERE id=?',
-          op === 'approve' ? 'approved' : 'rejected',
-          id,
-        )
-      } else if (op === 'publish') {
-        const m = JSON.parse(readFileSync(id, 'utf8'))
-        if (!m.entry) throw Error('独立登记需要 HTTPS 入口')
-        publish(db, m)
       } else
         throw Error(
           '请参阅 docs/game-updates.md。旧 activate / disable 已关闭，请使用 plan / maintain / promote / rollback / offline。',
         )
-      console.log('操作成功 ' + op + (['publish', 'approve'].includes(op) ? '，已暂存，尚未开放' : ''))
+      console.log('操作成功 ' + op)
     })
 } finally {
   db.db.close()

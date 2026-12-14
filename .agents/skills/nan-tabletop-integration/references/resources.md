@@ -1,6 +1,6 @@
 # NanTrippleOne 资源包 v1
 
-本规范面向独立规则工程。先从大厅 `/.well-known/nan-platform.json` 确认 `resources.format === 1`，核对其中的 guide、schema、sdk、types、builder。旧版 format 1 缺省 resources 时继续按原协议运行。普通网页上传的三文件限制不变。固定 HTTPS 外站自行维护资源，使用平台托管资源包需要走签名安装路径。资源均为公开静态内容，禁止放入账号数据、未揭示牌序、存档、密钥或可执行代码。
+本规范面向独立规则工程。先从大厅 `/.well-known/nan-platform.json` 确认 `resources.format === 1`，核对其中的 guide、schema、sdk、types、builder。旧版 format 1 缺省 resources 时继续按原协议运行。静态网页通过 GitHub PR 提交，最多三个静态文件。固定 HTTPS 外站自行维护资源，使用平台托管资源包需要走签名安装路径。资源均为公开静态内容，禁止放入账号数据、未揭示牌序、存档、密钥或可执行代码。
 
 ## 开发和分层
 

@@ -35,18 +35,15 @@ $api.components.schemas.'View_duel-v1'
 
 最短路径参考 [examples/roll](https://github.com/infinityyf/NanTrippleOneTable/tree/main/examples/roll)。星辰骰复用 dice-v1，无须改平台源码。
 
-1. 登录大厅，打开“开发者”，选择“静态包”。复制 [game.json](https://github.com/infinityyf/NanTrippleOneTable/blob/main/examples/roll/game.json) 中的字段，规则选 dice-v1。文件选择器同时选中该目录下的 index.html、client.js 和 game.css。不要把清单当作第四个静态文件。
-2. 提交获得申请 ID。作者在开发者页看到待审核。维护者在平台项目根目录执行 `npm run platform -- list`、`npm run platform -- inspect <申请ID>`，核对作者、页面与来源。仅在确认内容可信后执行 `npm run platform -- approve <申请ID>`。拒绝使用 reject。以上操作使用与运行实例相同的 NAN_DB。
-3. 审核通过仅暂存。维护者按[单款发布流程](game-updates.md)完成入口预检和首次开放后，大厅自动显示新游戏。创建好友房，入座准备，开始游戏。点击掷骰，刷新页面核对上次记录。换房后只要使用同一游戏标识和账号，个人记录可继续读取。
-4. 更新时由同一作者使用相同 id 与新版本号重新提交。升级先公告维护，到期后由宿主结束旧局并返回好友房。维护完成后房主重新选桌。游戏不要保存旧控制权或自动重放动作。独立站请使用不可变版本路径。签名工程通过 release.json 顶层 compatibility 声明存档读写兼容性，封面可交付 boot/cover.webp。下架与回退详见维护手册。
-
-上传参数由 `games/upload` 声明。`manifest` 不含 entry。`files` 的键仅允许 index.html、client.js、可选 game.css，值均为原始文本。上限分别为 65536、200000、60000 个 UTF-16 代码单元，整个 JSON 经 UTF-8 编码不超过 512 KiB。每位用户最多 10 个待审提交。平台不会运行安装脚本或上传的服务端代码。
+1. 新游戏先确认 ID。在网站仓库的 projects/<gameId>/ 中放置 game.json、index.html、client.js 和可选的 game.css。清单不含 entry。按示例选择已公开的规则模板。
+2. 所有新增和修改都提交单游戏 GitHub PR。更新同一 ID 时递增版本并在 PR 中说明改动、素材授权、联机验收及回退办法。普通贡献者无需登录大厅或持有任何私钥。
+3. 合入 main 后，CI 产生 web.json。获授权的维护者按[发布流程](game-updates.md)核对提交和摘要、暂存、预检、开放。页面文件长度上限依次为 65536、200000、60000 个 UTF-16 代码单元。
 
 静态包使用相对路径加载页面、模块与样式。内联脚本、内联样式、外部资源、联网请求和 Worker 默认关闭。每个已批准的静态包有自己的内容摘要子域名。`/config.js` 默认导出可信大厅来源，`/sdk/client.js` 提供 connect。模型、贴图和构建产物较大的项目建议走独立网址路径。
 
 ## 3　对接已有的 Web 项目
 
-- 在开发者页选择“外部网址”，或通过 `games/submit` 提交一份含 entry 的完整清单。entry 必须是固定 HTTPS 页面，禁止携带用户名、密码、查询参数和片段。入口不能与平台同源。游戏站需在 CSP frame-ancestors 中允许准确的大厅来源，避免发送阻止嵌入的 X-Frame-Options。同一浏览器标签页的顶层仍是大厅的 `/play/<matchId>`。
+- 通过 GitHub 单游戏 PR 提交含 entry 的 game.json。entry 必须是固定 HTTPS 页面，禁止携带用户名、密码、查询参数和片段。入口不能与平台同源。游戏站需在 CSP frame-ancestors 中允许准确的大厅来源，避免发送阻止嵌入的 X-Frame-Options。同一浏览器标签页的顶层仍是大厅的 `/play/<matchId>`。
 - 将 [sdk/client.js](../sdk/client.js) 与同名 [类型](../sdk/client.d.ts) 放在游戏自己的工程目录并正常构建。host 取部署配置的可信完整来源，例如 `https://play.example.com`，不包含路径和尾斜线。不接受来自任意 URL 参数的 host。开发环境可把该值设为 `http://127.0.0.1:4310`。
 - 外部页面可用自己的框架、Canvas、WebGL、资源和 UI。在宿主内通过 iframe 和专用 MessageChannel 通信。默认 sandbox 仅允许脚本和独立来源语义，无弹窗、表单和顶层导航授权。游戏不能要求平台账号密码。当前 SDK 仅面向客户端和受信规则驱动，未向外部后台签发可供其自行验证的平台登录令牌。
 - 顶层地址变化、身份变更、断网和切回大厅都可能销毁当前页面。相机、排序、选中态和动画可保留在客户端，胜负、发牌、行动资格与实际结果在规则驱动中计算。直接从另一个网站打开游戏入口不会自动登录。
@@ -108,7 +105,7 @@ view.me.id 是游戏内稳定代号。me.seat 从 1 开始，旁观者为 null�
 
 ## 6　自定义桌规
 
-在游戏自己的工程目录中用 [规则类型](../sdk/driver.d.ts) 约束新游戏。Skill 内置的 `scripts/new-game.mjs` 可在不存在的新目录创建一套可运行工程。使用 `game.json` 声明 id、version、name、description、genre、driver 和 sdk。自定义规则的 driver 在自身版本内解析。公共模板仅供网页上传。清单 theme 可选 cards、stones 或 cubes。不要在平台中注册分支、图案或导入路径。
+在游戏自己的工程目录中用 [规则类型](../sdk/driver.d.ts) 约束新游戏。Skill 内置的 `scripts/new-game.mjs` 可在不存在的新目录创建一套可运行工程。使用 `game.json` 声明 id、version、name、description、genre、driver 和 sdk。自定义规则的 driver 在自身版本内解析。静态和外站项目只能复用公共模板。清单 theme 可选 cards、stones 或 cubes。不要在平台中注册分支、图案或导入路径。
 
 1. 使用 setup({seats}) 初始化，reduce(state,{seat,action}) 执行规则，project(state,seat) 分别生成观众和每席视图。未公开信息留在完整局面中。人数范围 1 至 12。action 与 view 需要明确约束，示例适配器使用 Zod。
 2. 规则入口是单文件 ESM。每次调用读取 globalThis.nanInput。op=setup 有 seats，op=project 另有 state，op=act 再有 seat 和 action。仅向 stdout 输出一个 JSON 对象 `{state,views,out}` 或 `{error:{code,message}}`。views 顺序为观众、再按实际升序席位。out 取 `{}`、`{private:true}` 或 `{scores:[...]}`。私密动作不能改变其他视图。分数按 seats 顺序给安全整数。规则无持久进程和外部副作用。

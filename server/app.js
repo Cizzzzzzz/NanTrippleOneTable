@@ -230,11 +230,7 @@ export function platform({
       ensure(principal(db, key), 'UNAUTHORIZED', '请先登录', 401)
     limit('network:' + ip, 6000)
     if (['login', 'register'].includes(op)) limit('auth:' + ip, 30)
-    if (op === 'games/upload') {
-      ensure(principal(db, key), 'UNAUTHORIZED', '请先登录', 401)
-      limit('upload:' + ip, 12)
-    }
-    const b = spec.input.parse(mutation ? await readBody(req, op === 'games/upload' ? 524288 : 32768) : {})
+    const b = spec.input.parse(mutation ? await readBody(req, 32768) : {})
     const user = principal(db, key)
     let notify = batch()
     if (spec.access === 'public') {
@@ -250,8 +246,7 @@ export function platform({
     ensure(user || spec.access === 'optional', 'UNAUTHORIZED', '请先登录', 401)
     if (user) {
       limit('user:' + user, 1200)
-      if (['rooms/chat', 'rooms/apply', 'rooms/invite', 'friends/request', 'games/submit'].includes(op))
-        limit(op + user, 30)
+      if (['rooms/chat', 'rooms/apply', 'rooms/invite', 'friends/request'].includes(op)) limit(op + user, 30)
     }
     const result = await transact((compute) => {
       ensure(!user || principal(db, key) === user, 'UNAUTHORIZED', '请先登录', 401)

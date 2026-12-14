@@ -1,5 +1,7 @@
 # NanTrippleOne 网站仓库
 
+所有新增和修改统一提交网站仓库的单游戏 GitHub PR，包括静态页面和外站入口。普通贡献者只负责 PR 与验收说明，签名和发布仅由获授权的负责人执行。
+
 自动交付遵守 [CI 和部署规范](docs/delivery.md)。游戏任务只交付一款候选包，可用自己的项目签名请求 check 或 status。禁止游戏任务改工作流、审批清单、服务配置或接触其他密钥。平台维护者一次审批一个精确的 CI 产物。自动切换只允许空闲项目，不能清退玩家。禁止将整个仓库、开发依赖或私钥部署到生产。
 
 先读 [工程边界](docs/boundaries.md)、[接入协议](docs/integration.md) 和 [宿主协议](docs/protocol.md)。机器入口为 `/.well-known/nan-platform.json`。

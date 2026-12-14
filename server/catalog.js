@@ -1,9 +1,10 @@
 import { admit, record } from './operations.js'
 import { fileKey } from '../sdk/resource-pack.mjs'
-import { manifest } from './schema.js'
+import { z } from 'zod'
+import { files, manifest, obj } from './schema.js'
 import { ensure, hash } from './security.js'
 
-export function driverFor(db, name) {
+function driverFor(db, name) {
   const engine = db.one('SELECT worker,contract FROM templates WHERE name=?', name)
   ensure(engine, 'DRIVER_MISSING', '此公共规则模板未安装', 503)
   return { ...engine, contract: JSON.parse(engine.contract) }
@@ -13,27 +14,33 @@ export function templates(db) {
     .all('SELECT name,contract FROM templates ORDER BY name')
     .map(({ name, contract }) => ({ id: name, ...JSON.parse(contract) }))
 }
-export function publish(db, input, { author = null, bundle = null } = {}) {
-  const m = manifest.parse(input)
-  const owner = db.one('SELECT author FROM game_owners WHERE game=?', m.id)
+export function stageWeb(db, id, commit, digest, bytes) {
   ensure(
-    !db.one('SELECT 1 FROM publisher_keys WHERE game=?', m.id),
-    'NOT_OWNER',
-    '该标识已保留给独立工程',
-    403,
+    /^[a-f0-9]{40}$/.test(commit) && hash(bytes) === digest,
+    'BAD_DIGEST',
+    '请核对 GitHub 提交和候选摘要',
   )
-  if (author) {
+  const {
+    commit: source,
+    manifest: m,
+    files: client,
+  } = obj({ commit: z.string(), manifest, files: files.nullable() }).parse(JSON.parse(bytes))
+  ensure(source === commit && m.id === id, 'WRONG_PROJECT', '候选来源不匹配')
+  ensure(Boolean(m.entry) !== Boolean(client), 'INVALID', '只能提交一个入口')
+  return db.transaction(() => {
     ensure(
-      (m.entry || bundle) &&
-        (owner ? owner.author === author : !db.one('SELECT 1 FROM releases WHERE game=?', m.id)),
+      !db.one('SELECT 1 FROM publisher_keys WHERE game=?', id) &&
+        !db.one('SELECT 1 FROM game_owners WHERE game=?', id) &&
+        !db.one("SELECT 1 FROM deployment_events WHERE game=? AND kind='seed'", id),
       'NOT_OWNER',
-      '游戏标识已被占用',
+      '已保留的游戏 ID',
       403,
     )
-    db.run('INSERT OR IGNORE INTO game_owners VALUES(?,?)', m.id, author)
-  } else ensure(!owner, 'NOT_OWNER', '请由原作者提交版本', 403)
-  const { worker, contract } = driverFor(db, m.driver)
-  return install(db, { manifest: m, worker, contract, files: bundle ? JSON.parse(bundle) : null })
+    const { worker, contract } = driverFor(db, m.driver)
+    install(db, { manifest: m, worker, contract, files: client })
+    record(db, id, 'web-review', { commit, digest, version: m.version })
+    return m.version
+  })
 }
 // Called only inside an operator transaction. Seeds are pinned and cannot override a later version.
 export function install(
