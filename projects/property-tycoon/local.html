@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>街区置业 · 本机试玩</title><link rel="stylesheet" href="local.css"></head>
+<body>
+<header>
+  <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" stroke="#152e29" stroke-linejoin="round" stroke-width="1.8"><path d="M3 14L16 3l13 11v14H3Z" fill="#f6e9bb"/><path d="M1 14 16 1l15 13-3 3L16 7 4 17Z" fill="#d5523f"/><path d="M8 18h5v5H8zm10-2h6v12h-6Z" fill="#448071"/></svg>街区置业</div>
+  <small>本机试玩</small>
+  <nav><select id="seat" aria-label="切换座位"><option>自动换座</option></select><button id="restart">重新开桌</button></nav>
+</header>
+<iframe title="街区置业" src="/index.html"></iframe>
+<dialog><form method="dialog"><h2>重新开桌</h2><label>同桌人数 <select id="size" aria-label="人数"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+<p>当前对局将结束，所有座位重新开始。</p><button value="cancel">取消</button> <button value="restart">确认重开</button></form></dialog>
+<section hidden><h1>已离桌</h1><p>只要本机服务仍在运行，就能回来继续玩。</p><button id="resume">回到桌面</button></section>
+<script type="module" src="lab.js"></script></body></html>
