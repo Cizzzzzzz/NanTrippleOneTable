@@ -1,0 +1,27 @@
+{
+  "name": "nan-manila",
+  "version": "1.5.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.13.0"
+  },
+  "scripts": {
+    "prestart": "npm run build",
+    "test": "node --test rules.test.js engine.test.js",
+    "build": "node build.js",
+    "start": "node preview.js",
+    "keygen": "node sign.js keygen",
+    "sign": "node sign.js sign"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tabler/icons": "3.58.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0",
+    "qrcode": "1.5.4",
+    "three": "0.187.0"
+  }
+}

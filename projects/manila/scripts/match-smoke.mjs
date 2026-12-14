@@ -1,0 +1,300 @@
+import {goods,opening,advance,repay,moorage,berthFee} from '../economy.js'
+import {chromium} from 'playwright-core'
+import {checkBow} from './check-bow.mjs'
+import assert from 'node:assert/strict'
+import {spawn} from 'node:child_process'
+import {mkdirSync} from 'node:fs'
+import {once} from 'node:events'
+const out='output/playwright',root='http://127.0.0.1:30483/'
+mkdirSync(out,{recursive:true})
+const srv=spawn(process.execPath,['preview.js'],{windowsHide:true,env:{...process.env,PORT:'30483'},stdio:['ignore','pipe','inherit']})
+let browser,errors=[],pages=[]
+const click=(p,op)=>p.locator('[data-op="'+op+'"]').first().click()
+const shot=async(p,name)=>{await p.waitForTimeout(640);await p.screenshot({path:out+'/'+name+'.png',fullPage:true})}
+async function add(width,height,url){
+ const p=await browser.newPage({viewport:{width,height},isMobile:width<550,hasTouch:width<550})
+ p.setDefaultTimeout(7500)
+ p.on('pageerror',e=>{errors.push(e.message);console.log(e.message)})
+ p.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+ pages.push(p);await p.goto(url)
+ return p
+}
+const frame=p=>p.frameLocator('iframe')
+const button=(p,key)=>frame(p).locator('[data-cmd="'+key+'"]')
+const act=(p,key)=>button(p,key).first().click({timeout:5500})
+const until=(p,phase)=>frame(p).locator('#table[data-phase='+phase+']').waitFor()
+const ready=p=>frame(p).locator('#action.mine').waitFor({timeout:4600})
+async function layout(){
+ const p=await add(390,844,root)
+ await p.fill('#nick','翻山越海的小船长')
+ await click(p,'create')
+ for(let i=2;i<=5;i++){
+  await click(p,'bot')
+  await p.locator('.people>div').nth(i-1).waitFor()
+ }
+ await click(p,'start');await until(p,'auction');await ready(p)
+ for(const [width,height] of [[320,640],[360,740],[390,844],[430,932],[768,1024],[667,375],[844,390],[1024,768],[1366,768],[1920,1080]]){
+   await p.setViewportSize({width,height});await p.waitForTimeout(220)
+   if(await button(p,'tab:berths').isVisible())await act(p,'tab:berths')
+   const metrics=await frame(p).locator('#table').evaluate(el=>{
+     const areas=[...el.querySelectorAll('.lane')].map(lane=>{
+       const rect=selector=>lane.querySelector(selector).getBoundingClientRect()
+       const start=rect('.point'),end=rect('.finish'),boat=rect('.barge'),route=rect('.route')
+       const nested=[...lane.querySelectorAll('.manifest,.crew i')].every(n=>{
+         const r=n.getBoundingClientRect()
+         return r.left>=boat.left&&r.right<=boat.right&&r.top>=boat.top&&r.bottom<=boat.bottom
+       })
+       return {up:start.y>end.y&&Math.abs(start.x-end.x)<1,right:start.x<end.x&&Math.abs(start.y-end.y)<1,
+        nested,inside:boat.left>=route.left-1&&boat.right<=route.right+1&&boat.top>=route.top-1&&boat.bottom<=route.bottom+1}
+     })
+     const box=k=>el.querySelector(k).getBoundingClientRect()
+     const cut=[...el.querySelectorAll('.wharf,.slips .post,.berth-head span,.roles .post,.manifest,.stock,.crew,.person .money')].filter(node=>node.clientWidth&&node.scrollWidth>node.clientWidth+2).map(n=>n.className)
+     const headings=[...el.querySelectorAll('.berth-head span')].map(n=>n.innerText)
+     const aligned=[...el.querySelectorAll('.berth-head span')].every((h,i)=>{
+       const x=h.getBoundingClientRect().left
+       return ['.dock','.yard'].every(key=>Math.abs(el.querySelectorAll(key+' .berth')[i].getBoundingClientRect().left-x)<1)
+     })
+     return {areas,cut,headings,aligned,scrollX:document.body.scrollWidth-innerWidth,scrollY:Math.round(el.offsetHeight-innerHeight),
+     overlaps:box('.brand').right>box('.voyage-status').left||box('.tools').left<box('.voyage-status').right}
+   })
+   console.log(width,JSON.stringify(metrics))
+   if([320,390,667,768,844,1024,1920].includes(width))await shot(p,'five-'+width)
+   assert.deepEqual(metrics.headings,['至少 1 艘','至少 2 艘','全部 3 艘']);assert(metrics.aligned);assert.deepEqual(metrics.cut,[],'clipping at '+width+' '+metrics.cut.join('/'))
+   if(await button(p,'tab:market').isVisible())await act(p,'tab:market')
+   assert(!metrics.overlaps&&metrics.scrollX<=1&&metrics.scrollY<=1,'window '+width)
+   assert(metrics.areas.every(a=>a.inside&&a.nested&&(width<height?a.up:a.right)), 'lanes '+width)
+ }
+ await p.setViewportSize({width:390,height:844})
+ await act(p,'tab:roles');await act(p,'job:pilot2');await shot(p,'mobile-job')
+ await act(p,'close');await act(p,'tab:market');await act(p,'wallet')
+ await shot(p,'mobile-wallet');await act(p,'close')
+ console.log('layout OK')
+}
+async function full(){
+ const p=await add(1366,820,root)
+ await p.fill('#nick','阿林')
+ await click(p,'create')
+ await click(p,'invite')
+ const url=await p.inputValue('#link')
+ await click(p,'hide')
+ const b=await add(390,844,url),c=await add(1280,720,url),d=await add(320,700,url)
+ for(const [n,who] of [[b,'南星'],[c,'云帆']]){
+  await n.fill('#nick',who);await click(n,'face');await click(n,'join');await click(n,'ready')
+  await n.locator('.people').getByText('已准备',{exact:true}).first().waitFor()
+ }
+ await click(d,'watch');await d.locator('.people').waitFor()
+ await click(p,'start')
+ await Promise.all(pages.map(n=>until(n,'auction')))
+ await shot(p,'match-auction');await shot(b,'mobile-auction');await shot(d,'spectator')
+ assert.equal(await button(d,'offer').count(),0)
+ assert(!((await frame(d).locator('#stocks').innerText()).includes('我的')))
+ await act(p,'bid:+')
+ await act(b,'wallet');await act(b,'loan')
+ await frame(b).locator('#stocks').getByText('抵押 1 股').waitFor({state:'attached'})
+ await act(b,'wallet');await act(b,'redeem')
+ await frame(b).locator('#stocks').getByText('抵押 0 股').waitFor({state:'attached'})
+ await frame(p).locator('#players .person').nth(1).getByText(String(opening.cash+advance-repay)).waitFor()
+ assert.equal(await frame(p).locator('.stepper b').innerText(),'2')
+ await act(p,'offer');await act(b,'offer');await act(c,'pass');await act(p,'pass')
+ await until(b,'buy');await shot(b,'mobile-buy')
+ await act(b,'buy:0');await act(b,'purchase')
+ await until(b,'plan');await shot(b,'mobile-plan')
+ await act(b,'lane:2')
+ await act(b,'start:0:+');assert(await button(b,'plan').isDisabled())
+ await act(c,'wallet');await act(c,'loan')
+ await frame(b).locator('#players .person').nth(2).getByText(String(opening.cash+advance)).waitFor()
+ assert.equal(await frame(b).locator('.lane .stepper b').first().innerText(),'4')
+ await act(b,'start:1:-');await act(b,'plan')
+ await until(b,'place');await shot(b,'mobile-place');await until(p,'place');await shot(p,'match-place')
+ assert.equal(await frame(b).locator('.crew .seat-fee').count(),[0,1,3].reduce((n,i)=>n+goods[i].fees.length,0))
+ assert.equal(await frame(b).locator('.crew-rounds i.current').count(),1)
+ assert.equal(await frame(d).locator('.certs').count(),0)
+ await act(b,'tab:roles');await shot(b,'mobile-roles')
+ await act(b,'tab:berths');await act(b,'lane:0');await shot(b,'mobile-fare');await act(b,'send')
+ await ready(c);await act(c,'job:pilot1');await act(c,'send')
+ await ready(p);await act(p,'job:pirate');await act(p,'send')
+ await ready(b);await b.reload();await ready(b);await shot(b,"mobile-second")
+ await act(b,'job:dock1')
+ assert.match(await frame(b).locator('#action').innerText(),/至少 2 艘到港/)
+ assert((await frame(b).locator('#action').innerText()).includes('净赚 '+(moorage[1]-berthFee[1])+' 金'))
+ await shot(b,'berth-preview');await act(b,'undo')
+ await act(b,'job:yard2')
+ assert((await frame(b).locator('#action').innerText()).includes('全部 3 艘送修'))
+ await act(b,'undo');await act(b,'job:dock0');await shot(b,'mobile-dock');await act(b,'send')
+ await ready(c);await act(c,'job:dock0')
+ await frame(c).locator('#modal').getByText('南星').first().waitFor()
+ await shot(c,'berth-occupied');await act(c,'close')
+ await act(c,'job:insure');await act(c,'send')
+ await ready(p);await act(p,'lane:1');await act(p,'send')
+ await until(b,'roll');await act(b,'roll')
+ await until(b,'place');await b.waitForTimeout(660);await shot(b,'mobile-travel');await shot(p,'travel')
+ await act(b,'berths');await shot(b,'berth-help');await act(b,'close')
+ await frame(p).locator('#berths').screenshot({path:out+'/berth-panel.png'})
+ await act(b,'guide');await frame(b).locator('.glyph-key').waitFor();await shot(b,'icon-guide');await act(b,'close')
+ await act(b,'stop');await act(b,'send')
+ await act(c,'stop');await act(c,'send')
+ await act(p,'stop');await act(p,'send')
+ await act(b,'roll')
+ const seen=new Set(),people=[p,b,c]
+ let done=false
+ for(let k=0;k<390;k++){
+  let target
+  for(let j=0;j<70&&!target;j++){
+   const states=await Promise.all(people.map(async(n,i)=>{
+    const t=await frame(n).locator('#table').evaluate(el=>({phase:el.dataset.phase,mine:!!el.querySelector('#action.mine'),keys:[...el.querySelectorAll('[data-cmd]:enabled')].map(x=>x.dataset.cmd)}))
+    return {...t,i}
+   }))
+   target=states.find(t=>t.mine||t.phase==='end')
+   if(!target)await p.waitForTimeout(48)
+  }
+  assert(target,'missing actor')
+  const {i,phase,keys}=target,q=people[i]
+  if(!seen.has(phase)){console.log('phase',phase,'seat',i+1,k);seen.add(phase);await shot(q,'game-'+phase)}
+  if(phase==='ledger'&&k<9){
+    await until(p,'ledger')
+    const arrivals=await frame(p).locator('.slips.dock .wharf small').innerText()
+    const outcome=await frame(p).locator('.dock0 .berth-outcome').innerText()
+    assert.equal(outcome,parseInt(arrivals)>0?'已领 '+moorage[0]+' 金':'未达标')
+    await frame(p).locator('#berths').screenshot({path:out+'/berth-result.png'})
+  }
+  if(phase==='end'){done=true;break}
+  if(phase==='place'){
+   const j=keys.find(a=>a.startsWith('job:')&&a==='job:yard0')
+   const can=await frame(q).locator('.post.live:visible').count()
+   if(can&&k%6===1){await frame(q).locator('.post.live:visible').first().click()}else await act(q,'stop')
+   await act(q,'send')
+  }else{
+   const key=({board:'stay',pilot:'steer',raid:'dock',auction:'pass',buy:'skipBuy',plan:'plan',roll:'roll',ledger:'next'})[phase]
+   assert(key,phase);await act(q,key)
+  }
+  await frame(q).locator('#action.mine').waitFor({state:'detached',timeout:90}).catch(()=>{})
+ }
+ assert(done)
+ await Promise.all(pages.map(n=>until(n,'end')))
+ const result=await Promise.all(pages.map(n=>frame(n).locator('.ledger').innerText()))
+ assert(result.every(v=>v===result[0]))
+ console.log('scores',result[0])
+ for(const n of pages){
+  assert(await frame(n).locator('body').evaluate(el=>el.scrollWidth<=innerWidth+1),'overflow '+n.viewportSize().width)
+ }
+ await act(p,'back');await click(p,'reset');await p.locator('[data-op=bot]').waitFor()
+ await p.locator('[data-op="oldest"][data-seat="2"]').click()
+ await click(b,'ready');await click(c,'ready');await click(p,'start')
+ await ready(b);await act(b,'pass');await ready(c);await act(c,'pass');await ready(p)
+ await act(p,'pass');await frame(p).getByText('首航无人竞价').waitFor()
+ await act(p,'agreed:3');await until(c,'buy');await ready(c)
+ console.log('multiplayer OK')
+}
+// Fill a three-seat or four-seat barge through client actions and follow it after rolling.
+async function pieces(four=false){
+ const a=await add(1366,820,root)
+ await a.fill('#nick','阿林')
+ await click(a,'create');await click(a,'invite')
+ const url=await a.inputValue('#link')
+ await click(a,'hide')
+ const b=await add(390,844,url),c=await add(320,640,url),d=await add(768,1024,url)
+ const extra=four?await add(430,932,url):null
+ const guests=[[b,'南星'],[c,'云帆']]
+ if(four)guests.push([extra,'星桥'])
+ const laneId=four?2:0,ship='#craft'+laneId,stem=four?'four-seat':'loaded'
+ for(const [p,nick] of guests){
+  await p.fill('#nick',nick);await click(p,'face');if(p===c||p===extra)await click(p,'face');if(p===extra)await click(p,'face');await click(p,'join');await click(p,'ready')
+  await p.locator('.people').getByText('已准备',{exact:true}).first().waitFor()
+ }
+ await click(d,'watch');await d.locator('.people').waitFor()
+ await a.locator('.people>div').nth(guests.length).waitFor()
+ await a.locator('.people').getByText('已准备',{exact:true}).nth(guests.length-1).waitFor()
+ await click(a,'start');await until(a,'auction')
+ for(const [p,key] of [[a,'offer'],...guests.map(([q])=>[q,'pass']),[a,'skipBuy']]){
+  await ready(p);await act(p,key)
+ }
+ await until(a,'plan')
+ const other=four?0:2
+ for(let i=0;i<2;i++){
+  await act(a,'start:'+laneId+':+')
+  await act(a,'start:'+other+':-')
+ }
+ assert.deepEqual(await frame(a).locator('#craft2 .seat-fee').allTextContents(),['3','4','5','5'])
+ await act(a,'plan')
+ const placements=four?[[a,2],[b,2],[c,2],[extra,2]]:[[a,0],[b,0],[c,0],[a,1],[b,1],[c,2]]
+ for(const [p,lane] of placements){
+  await ready(p);await until(p,'place')
+  await act(p,'lane:'+lane)
+  if(p===extra){
+   assert.equal(await frame(p).locator('#craft2 .pawn').count(),3)
+   assert.match(await frame(p).locator('#action').innerText(),/每人可分 9 金，上船后满员/)
+   await shot(p,'fourth-seat-offer')
+  }
+  await act(p,'send')
+ }
+ await until(a,'roll');await act(a,'roll');await until(a,'place')
+ await a.waitForTimeout(660)
+ for(const p of [a,...guests.map(([q])=>q),d]){
+  const f=frame(p)
+  await until(p,'place')
+  assert.equal(await f.locator('.die').count(),3)
+  assert.equal(await f.locator(ship+' .seat-fee').count(),0)
+  for(let i=0;i<=guests.length;i++)assert.equal(await f.locator(ship+' .token-'+i).count(),1)
+  if(four)assert.deepEqual((await f.locator('#players .person .money').allTextContents()).map(Number),[26,26,25,25])
+  assert.equal(await f.locator('.portfolio').count(),p===d?0:1)
+ }
+ assert.equal(await frame(a).locator('.reserves .pawn').count(),four?8:6)
+ for(const p of [a,b]){
+  const overflow=await frame(p).locator('#table').evaluate(el=>el.offsetHeight-innerHeight)
+  assert(overflow<=1,'loaded page overflow '+overflow)
+ }
+ await shot(a,stem);await shot(b,stem+'-phone')
+ await act(d,'lane:'+laneId)
+ for(const name of ['阿林',...guests.map(([,nick])=>nick)])await frame(d).locator('.roll-call').getByText(name).waitFor()
+ await act(d,'close');await act(d,'wallet')
+ assert.equal(await frame(d).locator('.certs,.portfolio').count(),0)
+ await act(d,'close')
+ for(const [width,height] of [[320,640],[360,740],[390,844],[430,932],[768,1024],[667,375],[844,390],[1024,768],[1366,768],[1920,1080]]){
+  await c.setViewportSize({width,height});await c.waitForTimeout(150)
+  const issues=await frame(c).locator('#table').evaluate(el=>{
+   const failures=[]
+   const check=(ok,info)=>{if(!ok)failures.push(info)}
+   for(const lane of el.querySelectorAll('.lane')){
+    const rect=selector=>lane.querySelector(selector).getBoundingClientRect()
+    const r=rect('.route'),h=rect('.barge'),m=rect('.manifest'),t=rect('.current .tick')
+    check(h.x>=r.x-1&&h.y>=r.y-1&&h.right<=r.right+1&&h.bottom<=r.bottom+1,'hull')
+    check(h.left>=t.right||h.bottom<=t.top,'tick')
+    const slots=Array.from(lane.querySelectorAll('.crew .pawn,.crew .seat-fee'),x=>x.getBoundingClientRect())
+    for(const [i,q] of slots.entries()){
+     check(q.x>=h.x&&q.y>=h.y&&q.right<=h.right&&q.bottom<=h.bottom,'socket '+i)
+     const prev=slots[i-1]||m
+     check(q.x>=prev.right-0.5||q.y>=prev.bottom-0.5,'overlap '+i)
+    }
+    const item=lane.querySelector('.manifest')
+    check(item.scrollWidth<=item.clientWidth+2&&item.scrollHeight<=item.clientHeight+2,'cargo')
+   }
+   check(el.offsetHeight<=innerHeight+1,'scroll')
+   return failures
+  })
+  if([320,667].includes(width))await shot(c,stem+'-'+width)
+  assert.deepEqual(issues,[],width+' '+issues.join(','))
+  if(four)await checkBow(frame(c).locator('#table'),width,height)
+ }
+ console.log(stem+' OK')
+}
+
+async function solo(){
+ const p=await add(1280,800,root)
+ await click(p,'solo');await until(p,'auction')
+ await act(p,'offer')
+ await p.waitForTimeout(2100)
+ await shot(p,'practice')
+ await act(p,'back');await click(p,'enter')
+ await frame(p).locator('#table[data-phase]').waitFor()
+ console.log('practice OK')
+}
+try{
+ await once(srv.stdout,'data')
+ browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-proxy-server']})
+ if(process.argv.includes('--layout'))await layout()
+ else if(process.argv.includes('--pieces'))await pieces()
+ else if(process.argv.includes('--four'))await pieces(true)
+ else {await full();await solo()}
+ assert.deepEqual(errors,[])
+} catch(e){for(let i=0;i<pages.length;i++)await shot(pages[i],'failure'+i).catch(()=>{});console.log(errors);throw e}
+finally{await browser?.close();srv.kill()}
