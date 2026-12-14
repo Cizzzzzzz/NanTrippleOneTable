@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-Hans"><head><meta charset="utf-8"><title>宝石牌桌 · 本机</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="lab.css"><script type="module" src="lab.js"></script></head>
+<body>
+<main hidden>
+<small>本机试玩房</small><h1>宝石牌桌</h1>
+<p id="notice">各席位有独立入口，刷新原窗口可以继续。仅限本机，不使用大厅账号。</p>
+<button id="resume">回到对局</button>
+<section id="links"></section>
+<hr>
+<h2>新开一桌</h2>
+<label>入座人数　<select><option>2</option><option selected>3</option><option>4</option></select></label>
+<div><button id="solo">与电脑练习</button><button id="group">多窗口对战</button></div>
+<p>多窗口对战时，先打开其他席位，再回到本席。若需接管同一席位，请在另一个窗口打开相同网址。房间保存在本机服务内存中。</p>
+</main>
+<iframe title="宝石牌桌" hidden></iframe>
+<footer><span id="status">连接本机牌桌…</span><button hidden id="claim">接管此席</button><button hidden id="again">再来一局</button><!--catalog--><button id="room">试玩房设置</button></footer>
+</body></html>

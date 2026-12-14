@@ -1,0 +1,8 @@
+body{background:linear-gradient(#18100a97,#120c0799),url('/media/wood.jpg') center/cover fixed}
+aside,.toolbar{background-image:linear-gradient(120deg,#1b1612e8,#221a11ef),url('/media/wood.jpg');background-size:cover}
+.painting:after{background:url('/media/pieces/5.png') left bottom/16px 16px no-repeat;opacity:.66}
+.painting .cost{background-image:linear-gradient(120deg,#fff4dbf9,#eddbb9ed),url('/media/pieces/0.png');background-position:bottom;background-size:100% auto}
+.painting .scene[data-file$="/435973.jpg"]{transform:scale(1.77);transform-origin:50% 47%}
+.painting .scene[data-file$="/435909.jpg"],.painting .scene[data-file$="/459598.jpg"]{transform:scale(1.21)}
+.canvas img[data-file$="/437241.jpg"],.panel-art img[data-file$="/437241.jpg"]{object-position:50% 7%;transform-origin:50% 12%}
+.deck:after{background:url('/media/pieces/1.png') center/100% 100%;opacity:.07}
