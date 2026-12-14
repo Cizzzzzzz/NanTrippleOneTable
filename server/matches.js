@@ -1,3 +1,4 @@
+import { admit } from './operations.js'
 import { ensure, uid, hash, subject } from './security.js'
 import { release } from './catalog.js'
 
@@ -70,6 +71,10 @@ export function matchCall({ db, op, b, user, key, now, room, notify, compute }) 
   ensure(m && room?.id === m.room, 'NO_MATCH', '当前房间没有该对局', 404)
   const game = release(db, m.game, m.version)
   const p = db.one('SELECT * FROM participants WHERE uid=? AND match=?', user, m.id)
+  if (op !== 'matches/receipt') {
+    ensure(!m.termination, 'MATCH_RELEASED', '旧对局已因维护结束，请返回好友房', 410)
+    admit(db, m.game, { continuing: !!p && !m.ended, now })
+  }
   const controls = !!(p && p.session === key && p.controller && b.controller === p.controller)
   if (op === 'matches/view') {
     // Spectators joining mid-match never inherit a former player's seat.

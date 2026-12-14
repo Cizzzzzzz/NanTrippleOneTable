@@ -52,9 +52,9 @@ if (existsSync(join(root, 'package.json'))) {
   }
 }
 const m = JSON.parse(read('game.json'))
-if(mode==='release' && existsSync(join(root,'package.json'))){
-  const version=JSON.parse(read('package.json')).version
-  if(version)assert.equal(version,m.version,'工程版本与游戏清单不一致')
+if (mode === 'release' && existsSync(join(root, 'package.json'))) {
+  const version = JSON.parse(read('package.json')).version
+  if (version) assert.equal(version, m.version, '工程版本与游戏清单不一致')
 }
 assert.equal(m.id, id, '游戏 ID 与分配不一致')
 assert.equal(m.sdk, 1)
@@ -74,36 +74,82 @@ if (mode === 'external') {
     body = read('dist/release.json')
     assert(Buffer.byteLength(body) <= 2097152)
     const p = JSON.parse(body)
-    const fields=['contract', 'files', 'format', 'manifest', 'worker']
-    if(Object.hasOwn(p,'resources')){
+    if (Object.hasOwn(p, 'compatibility')) {
+      const c = p.compatibility
+      assert(c && Object.keys(c).every((k) => ['reads', 'saveSchema', 'notes'].includes(k)))
+      assert(
+        Number.isSafeInteger(c.saveSchema) &&
+          c.saveSchema > 0 &&
+          Array.isArray(c.reads) &&
+          c.reads.length <= 32 &&
+          c.reads.every((x) => Number.isSafeInteger(x) && x > 0) &&
+          c.reads.includes(c.saveSchema),
+        '存档兼容版本不合法',
+      )
+      assert(c.notes === undefined || (typeof c.notes === 'string' && c.notes.length <= 500))
+      if (existsSync(join(root, 'compatibility.json')))
+        assert.deepEqual(c, JSON.parse(read('compatibility.json')))
+    } else assert(!existsSync(join(root, 'compatibility.json')), '缺少已声明的 compatibility')
+    const fields = ['contract', 'files', 'format', 'manifest', 'worker']
+    if (Object.hasOwn(p, 'resources')) {
       fields.push('resources')
-      const pack=p.resources
-      assert.deepEqual(Object.keys(pack).sort(),['entries','format'])
-      assert(pack.format===1&&Array.isArray(pack.entries)&&pack.entries.length>0&&pack.entries.length<=2048)
-      const keys=new Set()
-      let total=0,boot=0,initial=0
-      for(const e of pack.entries){
-        assert.deepEqual(Object.keys(e).sort(),['bytes','path','sha256'])
-        assert(typeof e.path==='string'&&e.path.length<=144&&/^(boot|play|detail|original)\/(?:[a-z0-9][a-z0-9_-]*\/)*[a-z0-9][a-z0-9_-]*\.(?:webp|jpg|png|avif|ogg|mp3|woff2)$/.test(e.path)&&!keys.has(e.path),'资源路径或重复 '+e.path)
-        assert(typeof e.sha256==='string'&&/^[a-f0-9]{64}$/.test(e.sha256)&&Number.isSafeInteger(e.bytes)&&e.bytes>0&&e.bytes<=16777216)
-        if(e.path.startsWith('boot/')){
+      const pack = p.resources
+      assert.deepEqual(Object.keys(pack).sort(), ['entries', 'format'])
+      assert(
+        pack.format === 1 &&
+          Array.isArray(pack.entries) &&
+          pack.entries.length > 0 &&
+          pack.entries.length <= 2048,
+      )
+      const keys = new Set()
+      let total = 0,
+        boot = 0,
+        initial = 0
+      for (const e of pack.entries) {
+        assert.deepEqual(Object.keys(e).sort(), ['bytes', 'path', 'sha256'])
+        assert(
+          typeof e.path === 'string' &&
+            e.path.length <= 144 &&
+            /^(boot|play|detail|original)\/(?:[a-z0-9][a-z0-9_-]*\/)*[a-z0-9][a-z0-9_-]*\.(?:webp|jpg|png|avif|ogg|mp3|woff2)$/.test(
+              e.path,
+            ) &&
+            !keys.has(e.path),
+          '资源路径或重复 ' + e.path,
+        )
+        assert(
+          typeof e.sha256 === 'string' &&
+            /^[a-f0-9]{64}$/.test(e.sha256) &&
+            Number.isSafeInteger(e.bytes) &&
+            e.bytes > 0 &&
+            e.bytes <= 16777216,
+        )
+        if (e.path.startsWith('boot/')) {
           assert(!/\.(mp3|ogg)$/.test(e.path))
-          boot+=e.bytes
+          boot += e.bytes
           initial++
         }
-        total+=e.bytes
-        assert(initial<=32&&boot<=2097152&&total<=268435456,'超出资源预算')
+        total += e.bytes
+        assert(initial <= 32 && boot <= 2097152 && total <= 268435456, '超出资源预算')
         keys.add(e.path)
-        const path=join(root,'dist','resources',e.sha256+'.'+e.path.split('.').at(-1))
-        const st=lstatSync(path)
-        assert(inside(realpathSync(path))&&realpathSync(path)===path&&st.isFile()&&st.nlink===1&&st.size===e.bytes,'资源缺失、越界或长度错误 '+e.path)
-        assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'),e.sha256,e.path)
+        const path = join(root, 'dist', 'resources', e.sha256 + '.' + e.path.split('.').at(-1))
+        const st = lstatSync(path)
+        assert(
+          inside(realpathSync(path)) &&
+            realpathSync(path) === path &&
+            st.isFile() &&
+            st.nlink === 1 &&
+            st.size === e.bytes,
+          '资源缺失、越界或长度错误 ' + e.path,
+        )
+        assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'), e.sha256, e.path)
       }
-      for(const text of [p.files['index.html'],p.files['game.css']??''])
-        for(const [,name] of text.matchAll(/nan-asset:([a-z0-9_./-]+)/g))assert(keys.has(name),'未声明资源 '+name)
-      console.log('resources',keys.size,'boot',boot,'total',total)
+      for (const text of [p.files['index.html'], p.files['game.css'] ?? ''])
+        for (const [, name] of text.matchAll(/nan-asset:([a-z0-9_./-]+)/g))
+          assert(keys.has(name), '未声明资源 ' + name)
+      console.log('resources', keys.size, 'boot', boot, 'total', total)
     }
-    assert.deepEqual(Object.keys(p).sort(),fields.sort())
+    if (p.compatibility) fields.push('compatibility')
+    assert.deepEqual(Object.keys(p).sort(), fields.sort())
     assert.equal(p.format, 1)
     const { theme, ...base } = p.manifest
     assert.deepEqual(base, Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'theme')))

@@ -20,11 +20,11 @@
 1. 给平台及游戏站分别分配受控的 HTTPS 站点，建议使用不同注册域。例如 `play.example.com` 和 `games.example.net`。使用游戏静态包功能还需要 `*.games.example.net` 的 DNS 与 TLS，按内容摘要生成独立子域名。默认本地配置使用 `<摘要>.localhost:4311`。
 2. 两个反向代理转发到不同回环端口，保留准确的对外 Host。大厅代理额外支持 `/api/v1/live` 的 WebSocket Upgrade，空闲超时超过心跳周期。遵守原始 Origin，禁止把任意来源改写成受信来源。主站 Cookie 仅限主站。代理不要记录口令、会话或邀请令牌。
 3. 设置 NAN_ORIGIN、NAN_GAME_ORIGIN 与数据库地址，重启后检查主站、静态子域和游戏 frame-ancestors。仅开放受信的游戏来源。独立站页面会收到该玩家游戏视图，人工审核应确认域名归属、版本路径和外传风险。当前在游戏页允许 HTTPS 框架，实际跳转目标取自获准清单，客户端桥接仅向精确来源发送。
-4. 配置持久卷、最小文件权限、磁盘配额、代理层限流、监控和备份。在多台真实设备和不同网络上验证，再决定开放范围。当前没有公网部署、压测、自动化内容审查、账号找回、独立身份提供者或跨节点故障切换的验收。
+4. 配置持久卷、最小文件权限、磁盘配额、代理层限流、监控和备份。在多台真实设备和不同网络上验证，再决定开放范围。当前没有高并发压测、自动化内容审查、账号找回、独立身份提供者或跨节点故障切换的验收。
 
 ## 数据库模型
 
-[001.sql](../migrations/001.sql) 、[002.sql](../migrations/002.sql) 和 [003.sql](../migrations/003.sql) 为可执行基线。打开数据库时按文件名顺序，在 BEGIN IMMEDIATE 内应用 migrations 表未登记的编号。新增例如 004.sql，已使用版本不要回填更改。每个连接启用外键、WAL、FULL 同步与 5 秒忙等待。写事务内不能 await。
+[001.sql](../migrations/001.sql) 、[002.sql](../migrations/002.sql) 至 [005.sql](../migrations/005.sql) 为可执行基线。打开数据库时按文件名顺序，在 BEGIN IMMEDIATE 内应用 migrations 表未登记的编号。新增例如 006.sql，已使用版本不要回填更改。每个连接启用外键、WAL、FULL 同步与 5 秒忙等待。写事务内不能 await。
 
 | 表 | 权威职责 | 关键约束 |
 |---|---|---|
@@ -34,6 +34,8 @@
 | rooms、members | 好友房、房号、房主、选择的版本、在线时间、座位与准备 | uid 同时只能属于一房，房内非空座次唯一，closed 标记关闭 |
 | invites、requests、chat | 邀请与审批、最近聊天 | 链接只存摘要，兑换扣减与加入在同一事务。房间关闭清理相关记录 |
 | releases、game_owners | 已核准版本、入口、规则指纹、创作者 | game 与 version 组成主键，每款游戏至多一个当前版本 |
+| game_ops、release_site | 单游戏维护任务、修订号、截止时间与实例 HTTPS 游戏来源 | 一个游戏一份维护状态，发布 CLI 复用实例来源 |
+| release_checks、deployment_events | 校验记录、公开时间、存档声明、封面、操作审计 | 发布转换按游戏与请求号幂等，matches.termination 记录维护中止原因 |
 | applications、bundles | 待审内容和已发布的静态文件 | 未批准文件无公开入口。批准后分配独立摘要，清空原申请中的文件内容 |
 | engines、templates、publisher_keys | 每版的规则副本、公共模板、工程公钥 | 规则按游戏与版本定位，公钥一对一绑定 |
 | matches | 每场游戏的完整受限状态、已提交的观众与逐席投影、窗口、开始结束时间、结束原因 | 单房只允许一个未结束对局。严格引用 game 与 version |
@@ -53,16 +55,20 @@ npm run platform -- inspect <申请ID>
 npm run platform -- approve <申请ID>
 npm run platform -- reject <申请ID>
 npm run platform -- publish ./path/to/game.json
-npm run platform -- activate <游戏ID> <版本>
-npm run platform -- disable <游戏ID> <版本>
+npm run platform -- plan <游戏ID>
+npm run platform -- verify <游戏ID> <版本>
 npm run platform -- backup ./data/backup-001.sqlite
 ```
 
 - list 显示版本、激活标志和待审申请。inspect 仅输出内容。检查归属、页面、规则、资源和固定域名后再选择批准或拒绝。publish 供维护者直接登记含 entry 的外部清单。首个获批作者取得该游戏 ID 的提交归属，官方预置 ID 不可被其他作者接管。
-- activate 切换默认版本，disable 停止该版新开局。CLI 修改后可刷新大厅，已打开页面最迟在后续重新同步时看到变化。当前对局保留旧版本。下架不会终止已发布页面的访问，遇到安全问题需单独停用其静态入口并处理在局玩家。
+- approve、publish、stage 或其别名 install 都只暂存。按[单款游戏维护手册](game-updates.md)执行预检、维护、释放、开放、下架或回退。使用与平台一致的服务账号和环境。
 - 新发布的托管版本指纹覆盖清单、静态文件、规则代码和数据契约。独立外站仍需自行保证 URL 内容不可变。规则包的验签安装、暂停和恢复按 [工程边界](boundaries.md) 操作。
 
-### 升级旧数据库
+### 004 到 005
+
+在包含 .assets 的隔离备份上执行 `node tools/check-releases.js <副本路径> --test-copy`。此操作会写入副本。通过后在平台维护窗口停旧进程、完整备份，切换新平台并启动。核对健康、目录、全部版本站探针和公开契约。无需重装已发布的游戏或执行 samples。
+
+### 更早版本迁移
 
 先在线备份，并运行 `node tools/check-upgrade.js <旧库> <新建测试副本路径>`。该命令只在新副本迁移，核验已安装规则、在局状态、窗口、投影与外键。对原库切换时先停旧进程，保留旧数据库及 WAL，设置新实例的 NAN_DB 并执行 `npm run samples`。仅匹配旧指纹的已审核版本可自动迁移，遇到未知规则需单独评审。检查所有版本及运行日志后再启动新版。禁止新旧平台同时写同一数据库。恢复旧版需使用切换前的备份。
 

@@ -1,3 +1,4 @@
+import { promote, stubRule } from './promote-fixture.js'
 // Count actual requests at the HTTP origin. Browser response events include memory cache hits.
 import { chromium } from 'playwright'
 import { createServer } from 'node:http'
@@ -27,14 +28,14 @@ const png = Buffer.from(
   'base64',
 )
 writeFileSync(join(input, 'boot', 'one.png'), png)
-function install(version) {
+async function install(version) {
   writeFileSync(join(input, 'play', 'two.png'), Buffer.concat([png, Buffer.from(version)]))
   const resources = buildResources(input, files)
   const bytes = Buffer.from(
     JSON.stringify({
       format: 1,
       manifest: { id, version, name: 'test', description: 'test', genre: 'test', driver: 'check-v1', sdk: 1 },
-      worker: 'void 0',
+      worker: stubRule,
       contract: { min: 1, max: 2, action: {}, view: {} },
       resources,
       files: {
@@ -45,14 +46,15 @@ function install(version) {
       },
     }),
   )
-  db.transaction(() => installSigned(db, id, bytes, sign(null, bytes, privateKey).toString('base64'), files))
+  installSigned(db, id, bytes, sign(null, bytes, privateKey).toString('base64'), files)
+  await promote(db, id, version)
   return {
     src: 'http://' + release(db, id, version).bundleId + '.game-' + id + '.localhost:14687/index.html',
     changed: fileKey(resources.entries[1]),
   }
 }
-const v1 = install('1.0.0'),
-  v2 = install('1.1.0')
+const v1 = await install('1.0.0'),
+  v2 = await install('1.1.0')
 const req = []
 const track = ({ request }) => {
   if (request.url.startsWith('/assets/')) req.push(request.url.split('/').at(-1))

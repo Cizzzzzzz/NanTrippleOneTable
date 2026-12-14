@@ -1,3 +1,4 @@
+import { admit, record } from './operations.js'
 import { fileKey } from '../sdk/resource-pack.mjs'
 import { manifest } from './schema.js'
 import { ensure, hash } from './security.js'
@@ -37,7 +38,7 @@ export function publish(db, input, { author = null, bundle = null } = {}) {
 // Called only inside an operator transaction. Seeds are pinned and cannot override a later version.
 export function install(
   db,
-  { manifest: m, worker, contract, files, resources },
+  { manifest: m, worker, contract, files, resources, compatibility },
   { seed = false, legacyHash } = {},
 ) {
   const { id, version } = m
@@ -53,7 +54,7 @@ export function install(
     resourceFormat: resources?.format,
   })
   const spec = JSON.stringify(contract)
-  const digest = hash(JSON.stringify([text, body, worker, spec]))
+  const digest = fingerprint(text, body, worker, spec, compatibility)
   if (prior?.digest === digest) return
   if (prior) {
     ensure(
@@ -67,7 +68,10 @@ export function install(
     )
     db.run('UPDATE releases SET manifest=?,digest=? WHERE game=? AND version=?', text, digest, id, version)
   } else {
-    const active = !seed || !db.one('SELECT 1 FROM releases WHERE game=?', id)
+    const active =
+      seed &&
+      !db.one('SELECT 1 FROM releases WHERE game=?', id) &&
+      !db.one('SELECT 1 FROM game_ops WHERE game=?', id)
     if (active) db.run('UPDATE releases SET active=0 WHERE game=?', id)
     db.run('INSERT INTO releases VALUES(?,?,?,?,?,?)', id, version, text, digest, Number(active), Date.now())
   }
@@ -75,13 +79,37 @@ export function install(
   db.run('INSERT INTO engines(game,version,worker,contract) VALUES(?,?,?,?)', id, version, worker, spec)
   if (resources) {
     db.run('INSERT INTO resource_packs VALUES(?,?)', bundleId, assets)
-    for (const e of resources.entries)
-      db.run('INSERT OR IGNORE INTO resource_objects VALUES(?,?,?)', id, fileKey(e), e.bytes)
+    const addObject = db.db.prepare('INSERT OR IGNORE INTO resource_objects VALUES(?,?,?)')
+    for (const e of resources.entries) addObject.run(id, fileKey(e), e.bytes)
   }
+  db.run(
+    'INSERT OR IGNORE INTO game_ops(game,mode,revision) VALUES(?,?,?)',
+    id,
+    seed ? 'online' : 'offline',
+    seed ? 1 : 0,
+  )
+  db.run(
+    'INSERT OR REPLACE INTO release_checks(game,version,digest,compatibility,exposed) VALUES(?,?,?,?,?)',
+    id,
+    version,
+    digest,
+    compatibility ? JSON.stringify(compatibility) : null,
+    seed ? Date.now() : null,
+  )
+  const cover = resources?.entries.find((e) => e.path === 'boot/cover.webp')
+  if (cover) db.run('UPDATE release_checks SET cover=? WHERE game=? AND version=?', cover.sha256, id, version)
+  record(db, id, seed ? 'seed' : 'stage', { version, digest })
   if (seed) db.run('INSERT INTO templates VALUES(?,?,?)', m.driver, worker, spec)
 }
 export function release(db, id, version, active = false) {
   const r = db.one('SELECT * FROM releases WHERE game=? AND version=?', id, version)
+  if (active && r) admit(db, id)
+  if (active && r && !r.active) ensure(false, 'RELEASE_CHANGED', '游戏已更新，请重新选择')
   ensure(r && (!active || r.active), 'RELEASE_UNAVAILABLE', '游戏版本不可用，请重新选择', 404)
   return JSON.parse(r.manifest)
+}
+export function fingerprint(text, body, worker, spec, compatibility) {
+  const parts = [text, body, worker, spec]
+  if (compatibility) parts.push(compatibility)
+  return hash(JSON.stringify(parts))
 }

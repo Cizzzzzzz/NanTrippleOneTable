@@ -111,7 +111,23 @@ const spec = (summary, input, output = ok, access = 'member', method = 'POST') =
   access,
   method,
 })
+const statusItem = obj({
+  id: gameId,
+  game,
+  cover: str.regex(/^[a-f0-9]{64}$/).nullable(),
+  mode: z.enum(['online', 'draining', 'maintenance']),
+  revision: int,
+  deadline: int.nullable(),
+  notice: str,
+})
 export const api = {
+  'games/status': spec(
+    '已发布游戏的运行状态与维护截止时间',
+    obj({}),
+    obj({ games: z.array(statusItem) }),
+    'optional',
+    'GET',
+  ),
   state: spec('当前用户、目录、好友、房间和历史的统一快照', obj({}), lobby, 'optional', 'GET'),
   register: spec('注册并签发当前浏览器会话', obj({ ...auth, name }), ok, 'public'),
   login: spec('登录并替换本浏览器会话', obj(auth), ok, 'public'),

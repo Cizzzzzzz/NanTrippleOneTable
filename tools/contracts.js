@@ -88,6 +88,13 @@ output(
       guide: '/integration.md',
       transport: 'iframe+MessageChannel',
       notifications: '/api/v1/live',
+      updates: {
+        format: 1,
+        guide: '/game-updates.md',
+        status: '/api/v1/games/status',
+        events: 'catalog',
+        modes: ['online', 'draining', 'maintenance', 'offline'],
+      },
       drivers: [],
       releaseSchema: '/release.schema.json',
       resources: {

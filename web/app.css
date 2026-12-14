@@ -696,3 +696,16 @@ iframe {
     max-width: 90%;
   }
 }
+.game:disabled {
+  opacity: 0.85;
+  cursor: not-allowed;
+}
+.game:disabled .cover {
+  filter: saturate(0.35);
+}
+.maintenance {
+  color: #ffd28b;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

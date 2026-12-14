@@ -1,3 +1,4 @@
+import { advance } from './operations.js'
 import { resourceView, sendResource, route as resourceRoute, immutable } from '../sdk/resource-pack.mjs'
 import { createServer } from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
@@ -95,6 +96,7 @@ export function platform({
       !(u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname))
     )
       throw Error('HTTPS required')
+  if (front.protocol === 'https:') db.run('INSERT OR REPLACE INTO release_site VALUES(1,?)', gameOrigin)
   const cookie = (value, ttl) =>
     'nan_session=' +
     value +
@@ -146,6 +148,19 @@ export function platform({
     )
     if (pathname === '/' || isPlay) return asset(res, 'web/index.html')
     if (['/app.js', '/app.css', '/icons.svg'].includes(pathname)) return asset(res, 'dist' + pathname)
+    const custom = /^\/game-covers\/([a-z][a-z0-9-]{1,39})\/([a-f0-9]{64})\.webp$/.exec(pathname)
+    if (custom) {
+      const [, id, key] = custom
+      const found = db.one(
+        'SELECT bytes FROM resource_objects WHERE game=? AND name=? AND EXISTS (SELECT 1 FROM release_checks WHERE game=? AND exposed IS NOT NULL AND cover=?)',
+        id,
+        key + '.webp',
+        id,
+        key,
+      )
+      if (!found || !db.resourceRoot) return res.writeHead(404).end()
+      return sendResource(req, res, join(db.resourceRoot, id), key + '.webp', found.bytes)
+    }
     const cover = /^\/covers\/([a-f0-9]{64}\.webp)$/.exec(pathname)
     if (cover) {
       const dir = join(root, 'dist/covers')
@@ -168,10 +183,15 @@ export function platform({
     if (pathname === '/release.schema.json') return asset(res, 'docs/release.schema.json')
     const contract = pathname.match(/^\/contracts\/([a-z][a-z0-9-]{1,39})\/(\d+\.\d+\.\d+)\.json$/)
     if (contract) {
-      const row = db.one('SELECT contract FROM engines WHERE game=? AND version=?', contract[1], contract[2])
+      const row = db.one(
+        'SELECT contract FROM engines JOIN release_checks USING(game,version) WHERE game=? AND version=? AND exposed IS NOT NULL',
+        contract[1],
+        contract[2],
+      )
       ensure(row, 'RELEASE_UNAVAILABLE', '未安装该版本', 404)
       return json(res, 200, JSON.parse(row.contract))
     }
+    if (pathname === '/game-updates.md') return asset(res, 'docs/game-updates.md')
     if (pathname === '/integration.md') return asset(res, 'docs/integration.md')
     if (pathname === '/sdk/client.js') return asset(res, 'sdk/client.js')
     if (pathname === '/sdk/client.d.ts') return asset(res, 'sdk/client.d.ts')
@@ -241,8 +261,9 @@ export function platform({
   site.on('upgrade', (req, socket, head) => {
     const key = sessionKey(req.headers.cookie)
     const user = principal(db, key)
+    const watch = /^\/api\/v1\/live\?match=([0-9a-f-]{36})$/.exec(req.url)
     if (
-      req.url !== '/api/v1/live' ||
+      (!watch && req.url !== '/api/v1/live') ||
       req.headers.origin !== origin ||
       req.headers.host !== url.host ||
       !user ||
@@ -250,6 +271,7 @@ export function platform({
     )
       return socket.destroy()
     sockets.handleUpgrade(req, socket, head, (ws) => {
+      ws.game = watch ? db.one('SELECT game FROM matches WHERE id=?', watch[1])?.game : null
       ws.key = key
       ws.alive = true
       const first = !online(user)
@@ -301,10 +323,14 @@ export function platform({
     }
     if (bundle) {
       const row = db.one(
-        'SELECT b.files,b.game,p.manifest AS pack FROM bundles b LEFT JOIN resource_packs p ON p.bundle=b.id WHERE b.id=?',
+        'SELECT b.files,b.game,c.exposed,o.mode,o.deadline,p.manifest AS pack FROM bundles b JOIN release_checks c USING(game,version) JOIN game_ops o ON o.game=b.game LEFT JOIN resource_packs p ON p.bundle=b.id WHERE b.id=?',
         bundle,
       )
       if (!row || (site && (!row.pack || site[2] !== row.game))) return res.writeHead(404).end()
+      if (req.url === '/.well-known/nan-bundle') return json(res, 200, { bundleId: bundle })
+      if (!row.exposed || row.mode === 'offline') return res.writeHead(404).end()
+      if (row.mode === 'maintenance' || (row.mode === 'draining' && Date.now() >= row.deadline))
+        return res.writeHead(503).end()
       const name = req.url.slice(1)
       const files = JSON.parse(row.files)
       if (row.pack) {
@@ -342,6 +368,32 @@ export function platform({
     res.writeHead(404).end()
   })
   let closing = false
+  let cursor = db.one('SELECT coalesce(max(seq),0) AS seq FROM deployment_events').seq
+  const changes = setInterval(() => {
+    try {
+      advance(db)
+      const events = db.all(
+        'SELECT seq,game,kind,revision FROM deployment_events WHERE seq>? ORDER BY seq LIMIT 256',
+        cursor,
+      )
+      const dirty = new Map()
+      for (const event of events) {
+        cursor = event.seq
+        if (!['stage', 'verify'].includes(event.kind)) dirty.set(event.game, event.revision)
+      }
+      for (const [gameId, revision] of dirty) {
+        const payload = JSON.stringify({ type: 'catalog', gameId, revision })
+        for (const ws of sockets.clients)
+          if (ws.readyState === 1 && (!ws.game || ws.game === gameId)) {
+            if (ws.bufferedAmount > 16384) ws.terminate()
+            else ws.send(payload)
+          }
+      }
+    } catch (e) {
+      console.error('catalog tick', e.code)
+    }
+  }, 750).unref()
+
   const timer = setInterval(() => {
     for (const socket of sockets.clients) {
       if (!socket.alive || !principal(db, socket.key)) socket.terminate()
@@ -371,6 +423,7 @@ export function platform({
     },
     async close() {
       closing = true
+      clearInterval(changes)
       clearInterval(timer)
       for (const s of sockets.clients) s.terminate()
       await Promise.all(

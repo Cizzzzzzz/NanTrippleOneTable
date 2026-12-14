@@ -60,6 +60,10 @@ fields 只在参数校验失败时出现。客户端依据 code 分支，中文 
 - **commandId** 为每次玩家意图生成的 UUID。同一局同一人复用 ID 与内容时返原回执，字段顺序不影响结果。已知提交成功不得重新生成 ID 再发。未知时先查 receipt，仍无记录且当前控制权及窗口有效时可按原 ID、原动作、原窗口重试。退出房间、会话失效或控制权变化会限制访问。
 - **个人存档 revision** 是独立修订号。操作路径为 saves/list、read、write、delete，写入或删除须提供当前 controller。保存成功使用返回值，不自行计算下一个修订号。冲突需重新读取，删除再创建也会获得新版本。
 
+## 单款游戏发布状态
+
+发现文档 updates 指向 [维护协议](game-updates.md)。GET `/api/v1/games/status` 返回可展示的在线、即将维护和维护中版本。state.games 仅列可选项。游戏页可给实时连接加 `?match=<matchId>`，收到 `{"type":"catalog","gameId":"my-game","revision":7}` 后重新拉取。revision 是该游戏的发布修订号，与房间、对局和存档修订号相互独立。宿主处理 GAME_DRAINING、RELEASE_CHANGED（409），GAME_MAINTENANCE（503），MATCH_RELEASED、GAME_OFFLINE（410）。旧局终止后清除控制权并返回房间。只有本局参赛者可在维护截止前重连。
+
 ## 4　实时通知与断开
 
 宿主登录后连接同源 `/api/v1/live`，线上走 WSS。握手须有有效 Cookie、匹配的 Origin 和 Host。服务端向相关成员发送 `{"type":"sync"}`，仅表示刷新。连接建立后也会发一次。大厅拉 state，游戏页拉 matches/view。不要用 WebSocket 提交业务命令或主动发文本心跳。服务端约每 15 秒进行协议 Ping，连接数每账号最多 10 条。

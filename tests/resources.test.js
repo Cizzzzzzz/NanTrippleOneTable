@@ -1,3 +1,4 @@
+import { promote, stubRule } from './promote-fixture.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
@@ -7,6 +8,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { platform } from '../server/app.js'
 import { bind, installSigned } from '../server/packages.js'
+import { transition, plan } from '../server/operations.js'
 import { release } from '../server/catalog.js'
 import { buildResources, validatePack, fileKey, resourceView } from '../sdk/resource-pack.mjs'
 
@@ -93,13 +95,13 @@ test('signed delivery, rollback, cross-game isolation, cache, stable hashes and 
       'client.js': 'void 0',
     },
     resources,
-    worker: 'void 0',
+    worker: stubRule,
     contract: { min: 1, max: 2, action: {}, view: {} },
   })
   const deploy = (packet, source = files) => {
     const bytes = Buffer.from(JSON.stringify(packet))
     const signature = sign(null, bytes, privateKey).toString('base64')
-    db.transaction(() => installSigned(db, 'alpha', bytes, signature, source))
+    installSigned(db, 'alpha', bytes, signature, source)
     return release(db, 'alpha', packet.manifest.version)
   }
   const get = (path, host = 'localhost:14674', headers = {}, method = 'GET') =>
@@ -125,6 +127,8 @@ test('signed delivery, rollback, cross-game isolation, cache, stable hashes and 
   copyFileSync(join(input, 'play', 'next.png'), expected)
   const old = deploy(v1),
     oldHost = old.bundleId + '.localhost:14674'
+  assert.equal((await get('/index.html', oldHost)).code, 404)
+  await promote(db, 'alpha', '1.0.0')
   const { urls } = resourceView('alpha', first)
   const boot = urls['boot/first.png'],
     next = urls['play/next.png']
@@ -149,20 +153,31 @@ test('signed delivery, rollback, cross-game isolation, cache, stable hashes and 
   assert.equal((await get(boot, undefined, { 'if-none-match': item.headers.etag })).code, 304)
   assert.equal((await get(boot, undefined, {}, 'HEAD')).buf.length, 0)
   writeFileSync(join(input, 'play', 'next.png'), 'fixture2')
+  copyFileSync('web/covers/gem-ateliers.webp', join(input, 'boot', 'cover.webp'))
   const second = buildResources(input, files)
   assert.throws(() => deploy(pkg('1.0.0', second)), { code: 'IMMUTABLE' })
   const live = deploy(pkg('1.0.1', second))
+  const key = second.entries.find((e) => e.path === 'boot/cover.webp').sha256
+  const cover = app.origin + '/game-covers/alpha/' + key + '.webp'
+  assert.equal((await fetch(cover)).status, 404)
+  assert.equal(
+    JSON.parse((await get('/.well-known/nan-bundle', live.bundleId + '.localhost:14674')).buf).bundleId,
+    live.bundleId,
+  )
+  await promote(db, 'alpha', '1.0.1')
+  assert.equal((await fetch(cover)).status, 200)
+  assert.equal((await fetch(app.origin + '/api/v1/games/status').then((r) => r.json())).games[0].cover, key)
   const newer = resourceView('alpha', second).urls
   assert.notEqual(live.bundleId, old.bundleId)
   assert.equal(newer['boot/first.png'], boot)
   assert.notEqual(newer['play/next.png'], next)
   assert.equal(String((await get(next)).buf), 'fixture1')
   assert.equal(String((await get(newer['play/next.png'])).buf), 'fixture2')
-  assert.equal(db.one('select count(*) as n from resource_objects').n, 3)
-  db.transaction(() => {
-    db.run("UPDATE releases SET active=0 WHERE game='alpha'")
-    db.run("UPDATE releases SET active=1 WHERE game='alpha' AND version='1.0.0'")
-  })
+  assert.equal(db.one('select count(*) as n from resource_objects').n, 4)
+  await promote(db, 'alpha', '1.0.0', 'rollback')
   assert.deepEqual(release(db, 'alpha', '1.0.0', true), old)
   assert.ok((await get('/config.js', oldHost)).buf.includes(next))
+  transition(db, 'alpha', 'maintain', { revision: plan(db, 'alpha').revision })
+  assert.equal((await get('/index.html', oldHost)).code, 503)
+  assert.equal((await get('/.well-known/nan-bundle', oldHost)).code, 200)
 })

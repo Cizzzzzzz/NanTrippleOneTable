@@ -6,6 +6,44 @@
     "description": "浏览器平台宿主使用同源会话。游戏前端通过 sdk/client.js 请求宿主。POST 必须携带匹配的 Origin。"
   },
   "paths": {
+    "/api/v1/games/status": {
+      "get": {
+        "operationId": "games_status",
+        "summary": "已发布游戏的运行状态与维护截止时间",
+        "tags": [
+          "games"
+        ],
+        "x-access": "optional",
+        "security": [
+          {
+            "session": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/games_statusResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求失败，参见 error.code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/state": {
       "get": {
         "operationId": "state",
@@ -1927,6 +1965,163 @@
           "canAct",
           "data",
           "results"
+        ],
+        "additionalProperties": false
+      },
+      "games_statusRequest": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "games_statusResponse": {
+        "type": "object",
+        "properties": {
+          "games": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,39}$"
+                },
+                "game": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,39}$"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 24,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "description": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 140,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "genre": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 12,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "driver": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{1,39}$"
+                    },
+                    "theme": {
+                      "type": "string",
+                      "enum": [
+                        "cubes",
+                        "stones",
+                        "cards"
+                      ]
+                    },
+                    "entry": {
+                      "type": "string",
+                      "maxLength": 500,
+                      "format": "uri"
+                    },
+                    "sdk": {
+                      "type": "number",
+                      "const": 1
+                    },
+                    "minPlayers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "maxPlayers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "resourceFormat": {
+                      "type": "number",
+                      "const": 1
+                    },
+                    "bundleId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{32}$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version",
+                    "name",
+                    "description",
+                    "genre",
+                    "driver",
+                    "sdk",
+                    "minPlayers",
+                    "maxPlayers"
+                  ],
+                  "additionalProperties": false
+                },
+                "cover": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "online",
+                    "draining",
+                    "maintenance"
+                  ]
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "deadline": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "notice": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "game",
+                "cover",
+                "mode",
+                "revision",
+                "deadline",
+                "notice"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "games"
         ],
         "additionalProperties": false
       },

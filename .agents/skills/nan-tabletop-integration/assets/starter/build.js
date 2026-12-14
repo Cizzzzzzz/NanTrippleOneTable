@@ -1,4 +1,4 @@
-import {buildResources,resourceView} from './sdk/resource-pack.mjs'
+import { buildResources, resourceView } from './sdk/resource-pack.mjs'
 import { resolve, relative, isAbsolute, sep } from 'node:path'
 import { realpathSync } from 'node:fs'
 import { build } from 'esbuild'
@@ -38,11 +38,12 @@ const files = {
   'client.js': await bundle('client.js', 'browser'),
 }
 const { theme } = JSON.parse(read('preview.json'))
-const resources=buildResources()
-const media=resourceView(manifest.id,resources)
+const resources = buildResources()
+const media = resourceView(manifest.id, resources)
 media.html(files['index.html'])
 media.expand(files['game.css'])
 const packet = {
+  compatibility: JSON.parse(read('compatibility.json')),
   resources,
   format: 1,
   manifest: { ...manifest, theme },

@@ -122,16 +122,19 @@ export function createRuntime(db, { mode = process.env.NAN_RUNNER || 'local', ti
   const running = new Map()
   return async function transact(fn) {
     const cached = new Map()
+    let generation
     for (let attempt = 0; attempt <= 12; attempt++) {
       try {
         return db.transaction(() =>
           fn((g, input) => {
             const row = db.one(
-              'SELECT e.paused,r.digest FROM engines e JOIN releases r USING(game,version) WHERE e.game=? AND e.version=?',
+              'SELECT e.paused,r.digest,o.revision FROM engines e JOIN releases r USING(game,version) JOIN game_ops o ON o.game=e.game WHERE e.game=? AND e.version=?',
               g.id,
               g.version,
             )
             ensure(row && !row.paused, 'RULE_UNAVAILABLE', '该版本规则服务已暂停或未安装', 503)
+            generation ??= row.revision
+            ensure(generation === row.revision, 'RELEASE_CHANGED', '维护状态已变化，请刷新')
             const key = hash(JSON.stringify([g.id, g.version, row.digest, input]))
             if (cached.has(key)) return cached.get(key)
             ensure((running.get(g.id) ?? 0) < 4, 'RULE_BUSY', '这款游戏正在处理其他请求，请稍后重试', 429)

@@ -1,3 +1,4 @@
+import { promote } from './promote-fixture.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { platform } from '../server/app.js'
@@ -263,6 +264,8 @@ test('跨站桌游平台 · HTTP 和 SQLite 集成', {skip: !existsSync('samples
     assert.ok((await a('state')).applications.some((x) => x.upload && x.status === 'pending'))
     assert.equal((await a('state')).games.length, 3)
     app.db.transaction(() => publish(app.db, manifest, { author: alice.id }))
+    assert.equal((await a('state')).games.length, 3)
+    await promote(app.db, manifest.id, manifest.version)
     assert.equal((await a('state')).games.length, 4)
     assert.throws(() =>
       app.db.transaction(() => publish(app.db, { ...manifest, name: '其他' }, { author: alice.id })),

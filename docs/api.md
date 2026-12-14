@@ -4,6 +4,7 @@
 
 | 方法 | 路径 | 权限 | 说明 | 输入字段 | 成功返回 |
 |---|---|---|---|---|---|
+| GET | games/status | optional | 已发布游戏的运行状态与维护截止时间 | 无 | games |
 | GET | state | optional | 当前用户、目录、好友、房间和历史的统一快照 | 无 | me, games, room, friends, invitations, history, applications |
 | POST | register | public | 注册并签发当前浏览器会话 | login, password, name | ok |
 | POST | login | public | 登录并替换本浏览器会话 | login, password | ok |

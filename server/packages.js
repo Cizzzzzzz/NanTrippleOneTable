@@ -28,10 +28,21 @@ export const packet = z
     manifest: manifest.omit({ entry: true }),
     files,
     resources: resources.optional(),
+    compatibility: z
+      .strictObject({
+        saveSchema: z.int().positive(),
+        reads: z.array(z.int().positive()).min(1).max(32),
+        notes: z.string().max(500).optional(),
+      })
+      .optional(),
     worker: z.string().min(1).max(1048576),
     contract: z.strictObject({ min: count, max: count, action: schema, view: schema }),
   })
-  .refine((x) => x.contract.min <= x.contract.max)
+  .refine(
+    (x) =>
+      x.contract.min <= x.contract.max &&
+      (!x.compatibility || x.compatibility.reads.includes(x.compatibility.saveSchema)),
+  )
 export function bind(db, id, key) {
   gameId.parse(id)
   const publicKey = createPublicKey(key)
@@ -51,6 +62,7 @@ export function loadPacket(path) {
 }
 // The operator chooses the target independently of the untrusted package.
 export function installSigned(db, id, bytes, signature, source) {
+  ensure(!db.db.isTransaction, 'LONG_TRANSACTION', '资源校验必须在事务外执行')
   const trust = db.one('SELECT public_key FROM publisher_keys WHERE game=?', gameId.parse(id))
   ensure(
     trust &&
@@ -70,5 +82,13 @@ export function installSigned(db, id, bytes, signature, source) {
     media.expand(data.files['game.css'] ?? '')
     verifyPack(data.resources, source, join(db.resourceRoot, id))
   }
-  return install(db, data)
+  return db.transaction(() => {
+    ensure(
+      db.one('SELECT public_key FROM publisher_keys WHERE game=?', id)?.public_key === trust.public_key,
+      'KEY_CHANGED',
+      '发布身份已变更',
+    )
+    install(db, data)
+    return data.manifest.version
+  })
 }

@@ -131,6 +131,35 @@
       ],
       "additionalProperties": false
     },
+    "compatibility": {
+      "type": "object",
+      "properties": {
+        "saveSchema": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reads": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "saveSchema",
+        "reads"
+      ],
+      "additionalProperties": false
+    },
     "worker": {
       "type": "string",
       "minLength": 1,

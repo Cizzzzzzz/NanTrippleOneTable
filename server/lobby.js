@@ -1,3 +1,4 @@
+import { admit, catalogStatus } from './operations.js'
 import { randomInt } from 'node:crypto'
 import { ensure, uid, secret, hash } from './security.js'
 import { driverFor, release } from './catalog.js'
@@ -40,7 +41,9 @@ function closeRoom(db, r, now, notify) {
 }
 function getState({ db, user, room, now, online }) {
   const games = db
-    .all('SELECT manifest FROM releases WHERE active=1 ORDER BY published,game')
+    .all(
+      "SELECT manifest FROM releases r JOIN game_ops o ON r.game=o.game WHERE active=1 AND mode='online' ORDER BY published,r.game",
+    )
     .map((r) => JSON.parse(r.manifest))
   const state = { me: null, games, room: null, friends: [], invitations: [], history: [], applications: [] }
   if (!user) return state
@@ -121,6 +124,7 @@ function invitations({ db, user, op, b, now, notify }) {
     if (invite.target) notify.user(invite.target)
     return ok
   }
+  if (r.game) admit(db, r.game, { now })
   ensure(invite.target === user || (!invite.target && !!b.token), 'FORBIDDEN', '该邀请不属于当前账号', 403)
   if (op === 'invites/accept' && roomOf(db, user)?.id === r.id) return ok
   ensure(invite.remaining && invite.expires > now, 'INVITE_INVALID', '邀请已过期、撤销或用尽', 410)
@@ -167,6 +171,7 @@ export function dispatch(c) {
   const { db, op, user, b, now, notify, key, online } = c
   const room = user ? roomOf(db, user) : null
   c.room = room
+  if (op === 'games/status') return catalogStatus(db, now)
   if (op === 'state') return getState(c)
   if (op === 'logout') {
     if (b.all) db.run('DELETE FROM sessions WHERE uid=?', user)
@@ -252,8 +257,9 @@ export function dispatch(c) {
   }
   if (op === 'rooms/apply') {
     ensure(!room, 'ALREADY_IN_ROOM', '请先离开原房间')
-    const r = db.one('SELECT id,host FROM rooms WHERE code=? AND closed IS NULL', b.code)
+    const r = db.one('SELECT id,host,game FROM rooms WHERE code=? AND closed IS NULL', b.code)
     ensure(r, 'ROOM_GONE', '找不到房间', 404)
+    if (r.game) admit(db, r.game, { now })
     db.run('INSERT OR REPLACE INTO requests VALUES(?,?,?)', r.id, user, now + 300000)
     notify.user(r.host)
     return ok
@@ -261,6 +267,8 @@ export function dispatch(c) {
   ensure(room && room.id === b.roomId, 'NO_ROOM', '你不在此房间', 403)
   const id = room.id
   if (b.revision !== undefined) ensure(b.revision === room.updated, 'STALE_ROOM', '房间已更新，请重新确认')
+  if (room.game && ['rooms/seat', 'rooms/ready', 'rooms/review', 'rooms/invite', 'rooms/start'].includes(op))
+    admit(db, room.game, { now })
   if (op === 'rooms/review') {
     hostOnly(room, user)
     ensure(
@@ -353,6 +361,10 @@ export function dispatch(c) {
     case 'rooms/select': {
       hostOnly(room, user)
       const g = release(db, b.game.id, b.game.version, true)
+      if (room.game && db.one('SELECT mode FROM game_ops WHERE game=?', room.game)?.mode !== 'online') {
+        db.run('DELETE FROM invites WHERE room=?', id)
+        db.run('DELETE FROM requests WHERE room=?', id)
+      }
       db.run('UPDATE rooms SET game=?,version=? WHERE id=?', g.id, g.version, id)
       db.run('UPDATE members SET ready=0,seat=NULL WHERE room=?', id)
       db.run('UPDATE members SET seat=1 WHERE uid=?', user)

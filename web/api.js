@@ -10,19 +10,23 @@ export async function call(op, body) {
   return value
 }
 // Frames only invalidate local state. Secrets, control handles and game views stay out of the stream.
-export function subscribe(refresh, connection) {
+export function subscribe(refresh, connection, matchId) {
   let ws,
     timer,
     gone = false,
     backoff = 400
   const start = () => {
     if (gone) return
-    ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/v1/live')
+    ws = new WebSocket(
+      location.origin.replace(/^http/, 'ws') +
+        '/api/v1/live' +
+        (matchId ? '?match=' + encodeURIComponent(matchId) : ''),
+    )
     ws.onopen = () => {
       backoff = 400
       connection(true)
     }
-    ws.onmessage = () => refresh()
+    ws.onmessage = (e) => refresh(JSON.parse(e.data))
     ws.onclose = () => {
       if (gone) return
       connection(false)

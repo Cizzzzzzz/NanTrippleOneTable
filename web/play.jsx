@@ -15,6 +15,7 @@ export function Play({ matchId }) {
   const [view, setView] = useState(),
     [url, setURL] = useState(),
     [status, setStatus] = useState('正在恢复对局…'),
+    [notice, setNotice] = useState(''),
     [online, setOnline] = useState(false)
   const frame = useRef(),
     port = useRef(),
@@ -32,6 +33,7 @@ export function Play({ matchId }) {
     await refresh.current()
   }
   useEffect(() => {
+    let checkMode = true
     let current = 0,
       closed = false
     refresh.current = async () => {
@@ -40,8 +42,30 @@ export function Play({ matchId }) {
         const data = await call('matches/view', { matchId, controller: controller.current })
         if (request !== current || closed) return
         update(data)
+        if (!latest.current || checkMode) {
+          checkMode = false
+          const info = await call('games/status').catch(() => null)
+          if (info && !closed) {
+            const mode = info.games.find((g) => g.id === data.gameId)
+            setNotice(
+              mode?.mode === 'draining'
+                ? '维护前可继续至 ' +
+                    new Date(mode.deadline).toLocaleTimeString('zh-CN', { hour12: false }) +
+                    ' ' +
+                    mode.notice
+                : '',
+            )
+          }
+        }
       } catch (e) {
-        if (['UNAUTHORIZED', 'NO_MATCH'].includes(e.code)) back()
+        if (request !== current || closed) return
+        if (['GAME_MAINTENANCE', 'GAME_OFFLINE', 'MATCH_RELEASED', 'GAME_DRAINING'].includes(e.code)) {
+          sessionStorage.removeItem(matchId)
+          sessionStorage.setItem('nanReleaseNote', e.message)
+          port.current?.close()
+          setView(null)
+          back()
+        } else if (['UNAUTHORIZED', 'NO_MATCH'].includes(e.code)) back()
         else setStatus(e.message)
       }
     }
@@ -53,8 +77,15 @@ export function Play({ matchId }) {
         setURL(config.gameOrigin)
       })
     const stop = subscribe(
-      () => refresh.current(),
-      (value) => setOnline(value),
+      (e) => {
+        if (e?.type === 'catalog' || !e?.type) checkMode = true
+        refresh.current()
+      },
+      (value) => {
+        if (value) checkMode = true
+        setOnline(value)
+      },
+      matchId,
     )
     return () => {
       closed = true
@@ -136,7 +167,7 @@ export function Play({ matchId }) {
     <main class="play">
       <header>
         <button onClick={back}>返回房间</button>
-        <b>{view?.game.name}</b>
+        <b>{notice || view?.game.name}</b>
         <span>
           {!online ? '重连中…' : view?.me.seat ? view.me.name + ' · ' + view.me.seat + ' 号位' : '旁观'}
         </span>

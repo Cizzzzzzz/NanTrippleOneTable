@@ -1,3 +1,4 @@
+import { promote } from './promote-fixture.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign } from 'node:crypto'
@@ -31,9 +32,7 @@ function project(db, id) {
     deploy(data, target = id, tamper = false) {
       const bytes = Buffer.from(JSON.stringify(data))
       const sig = sign(null, bytes, privateKey).toString('base64')
-      return db.transaction(() =>
-        installSigned(db, target, tamper ? Buffer.concat([bytes, Buffer.from(' ')]) : bytes, sig),
-      )
+      return installSigned(db, target, tamper ? Buffer.concat([bytes, Buffer.from(' ')]) : bytes, sig)
     },
   }
 }
@@ -63,10 +62,13 @@ scenario('签名按工程绑定，拒绝伪造目标、替换内容、公钥复�
 scenario('单款升级、回退与暂停保留旧规则、静态域和另一游戏状态', async ({ db, a, b, compute }) => {
   a.deploy(make(a.id))
   b.deploy(make(b.id))
+  await promote(db, a.id, '1.0.0')
+  await promote(db, b.id, '1.0.0')
   const old = release(db, a.id, '1.0.0', true)
   const other = release(db, b.id, '1.0.0', true)
   const before = db.one('SELECT * FROM releases WHERE game=?', b.id)
   a.deploy(make(a.id, '2.0.0'))
+  await promote(db, a.id, '2.0.0')
   const fresh = release(db, a.id, '2.0.0', true)
   assert.equal((await compute(old)).state.version, '1.0.0')
   assert.equal((await compute(fresh)).state.version, '2.0.0')
@@ -74,10 +76,7 @@ scenario('单款升级、回退与暂停保留旧规则、静态域和另一游�
   db.run('UPDATE engines SET paused=1 WHERE game=? AND version=?', a.id, fresh.version)
   await assert.rejects(compute(fresh), { code: 'RULE_UNAVAILABLE' })
   assert.equal((await compute(other)).state.version, '1.0.0')
-  db.transaction(() => {
-    db.run('UPDATE releases SET active=0 WHERE game=?', a.id)
-    db.run('UPDATE releases SET active=1 WHERE game=? AND version=?', a.id, old.version)
-  })
+  await promote(db, a.id, old.version, 'rollback')
   assert.deepEqual(release(db, a.id, old.version, true), old)
   assert.deepEqual(db.one('SELECT * FROM releases WHERE game=?', b.id), before)
 })

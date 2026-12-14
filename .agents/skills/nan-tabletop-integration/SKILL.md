@@ -1,6 +1,6 @@
 ---
 name: nan-tabletop-integration
-description: 在独立游戏工程中接入 NanTrippleOne（南桌游社）平台。用于新增或更新桌游、将已有 Web 游戏接入共享账号和好友房、实现局内 SDK 与独立规则、按需分发资源包、校验缓存与工程边界或准备游戏发布包。
+description: 在独立游戏工程中接入 NanTrippleOne（南桌游社）平台。用于新增或更新桌游、将已有 Web 游戏接入共享账号和好友房、实现局内 SDK 与独立规则、按需分发资源包、校验缓存与工程边界、声明存档兼容、准备独立热更新与回退交付物。
 ---
 
 # 接入一款桌游
@@ -11,7 +11,7 @@ description: 在独立游戏工程中接入 NanTrippleOne（南桌游社）平�
 
 ## 获取公开契约
 
-从目标大厅的 `/.well-known/nan-platform.json` 读取 `protocol`、`guide`、`boundaries`、`types`、`manifest` 和 `releaseSchema`。相对路径按大厅来源解析。当前支持 SDK v1。断网可用随包提供的 [协议摘要](references/contract.md) 和 [类型](assets/starter/sdk/client.d.ts)，说明尚未核验在线版本。`drivers` 仅列公共模板。特定游戏按 discovery.contract 中的游戏 ID 和版本取动作、视图及人数，对照实际版本开发。
+从目标大厅的 `/.well-known/nan-platform.json` 读取 `protocol`、`guide`、`boundaries`、`types`、`manifest`、`updates` 和 `releaseSchema`。相对路径按大厅来源解析。当前支持 SDK v1。断网可用随包提供的 [协议摘要](references/contract.md) 和 [类型](assets/starter/sdk/client.d.ts)，说明尚未核验在线版本。`drivers` 仅列公共模板。特定游戏按 discovery.contract 中的游戏 ID 和版本取动作、视图及人数，对照实际版本开发。
 
 ## 选择路径
 
@@ -22,6 +22,10 @@ description: 在独立游戏工程中接入 NanTrippleOne（南桌游社）平�
 ## 每款游戏的资源
 
 先检查 discovery.resources。带资源的独立规则工程按 [资源规范](references/resources.md) 构建，模板已接入。新项目把可公开媒体按 boot、play、detail、original 分级，固定 SDK，首屏只预载必要文件，其他按需请求。每次变更检查冷启动、复用缓存、增量换版和回退。发布时同时交付签名覆盖的清单及其引用的 dist/resources 文件。没有资源的工程保留原接口。未提供该能力的旧大厅需先由平台方升级，切勿规避 CSP。
+
+## 每次新增或升级
+
+先读[单游戏更新清单](references/updates.md)。按 discovery.updates 和 releaseSchema 确认目标平台能力。在自己仓库声明 compatibility 并验证旧存档和回退，变更版本号，重新构建签名，记录摘要、影响和恢复方案。维护截止、回房、开放和版本切换由宿主处理。禁止游戏接管维护、修改平台或跨项目发版。候选暂存和审核通过均不代表已开放。
 
 ## 验收和交付
 

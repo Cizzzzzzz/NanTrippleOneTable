@@ -7,7 +7,7 @@ import './app.css'
 
 const covers = new Map(__COVER_URLS__)
 function GameCover({ game }) {
-  const src = covers.get(game.id)
+  const src = game.cover ? '/game-covers/' + game.id + '/' + game.cover + '.webp' : covers.get(game.id)
   return (
     <div class={'cover ' + (src ? 'illustrated' : game.theme || 'cubes')}>
       {src ? <img class="art" src={src} alt="" loading="lazy" decoding="async" /> : <Art kind={game.theme} />}
@@ -116,7 +116,8 @@ function App() {
     const n = ++request.current
     try {
       const state = await call('state')
-      if (n === request.current) setData(state)
+      const catalog = await call('games/status').catch(() => null)
+      if (n === request.current) setData({ ...state, catalog: catalog?.games })
     } catch {
       if (n === request.current) setError('连接失败，请检查网络后重试')
     }
@@ -128,12 +129,21 @@ function App() {
       setError('')
       scrollTo(0, 0)
     }
+    const reason = sessionStorage.getItem('nanReleaseNote')
+    if (reason) {
+      sessionStorage.removeItem('nanReleaseNote')
+      note(reason)
+    }
     window.addEventListener('hashchange', change)
     refresh()
     return () => window.removeEventListener('hashchange', change)
   }, [])
   useEffect(() => {
     if (me) return subscribe(refresh, setOnline)
+    const poll = setInterval(() => {
+      if (!document.hidden) refresh()
+    }, 10000)
+    return () => clearInterval(poll)
   }, [me?.id])
   const open = (type, extra = {}) => {
     setError('')
@@ -233,7 +243,8 @@ function App() {
     })
   }
   const notices = data.invitations.length + data.friends.filter((f) => f.status === 'incoming').length
-  const common = { data, r, me, owner, guard, roomId, mutate, open, run, note, choose, protect }
+  const maintenance = data.catalog?.find((g) => g.id === r?.game?.id && g.mode !== 'online')
+  const common = { maintenance, data, r, me, owner, guard, roomId, mutate, open, run, note, choose, protect }
   const home = !me || !['room', 'friends', 'account', 'dev'].includes(tab)
   return (
     <>
@@ -431,7 +442,7 @@ function App() {
               </button>
             </>
           )}
-          {modal.type === 'invite' && r && <Invite {...common} />}
+          {modal.type === 'invite' && r && <Invite key={r.game?.id + '@' + r.game?.version} {...common} />}
           {error && (
             <div role="alert" class="alert">
               {error}
@@ -444,10 +455,16 @@ function App() {
     </>
   )
 }
-function Home({ r, owner, data, open, protect, choose, run }) {
+function Home({ maintenance, r, owner, data, open, protect, choose, run }) {
   const [query, setQuery] = useState(''),
     [players, setPlayers] = useState('')
-  const games = data.games.filter(
+  const games = (
+    data.catalog?.map((row) => ({
+      ...row.game,
+      cover: row.cover,
+      maintenance: row.mode === 'online' ? null : row,
+    })) ?? data.games
+  ).filter(
     (g) =>
       (!query || (g.name + g.genre).includes(query)) &&
       (!players || (g.minPlayers <= players && g.maxPlayers >= players)),
@@ -482,7 +499,9 @@ function Home({ r, owner, data, open, protect, choose, run }) {
                 {r.matchId ? (
                   <button onClick={() => run(() => joinGame(r.matchId))}>继续游戏</button>
                 ) : (
-                  <button onClick={() => open('invite')}>邀请好友</button>
+                  <button disabled={!!maintenance} onClick={() => open('invite')}>
+                    邀请好友
+                  </button>
                 )}
               </>
             ) : (
@@ -519,6 +538,7 @@ function Home({ r, owner, data, open, protect, choose, run }) {
         {games.map((g) => (
           <button
             class="game"
+            disabled={!!g.maintenance}
             onClick={() =>
               r && owner && !r.matchId
                 ? open('confirm', {
@@ -532,10 +552,22 @@ function Home({ r, owner, data, open, protect, choose, run }) {
             <div class="info">
               <div class="line">
                 <h3>{g.name}</h3>
-                <Icon i="arrow-up-right" />
+                {g.maintenance ? (
+                  <strong class="maintenance">
+                    {g.maintenance.mode === 'draining' ? '即将维护' : '维护中'}
+                  </strong>
+                ) : (
+                  <Icon i="arrow-up-right" />
+                )}
               </div>
               <small>
-                {g.genre}　·　{g.description}
+                {g.maintenance
+                  ? g.maintenance.mode === 'draining'
+                    ? '停止开局 · ' +
+                      new Date(g.maintenance.deadline).toLocaleTimeString('zh-CN', { hour12: false }) +
+                      ' 结束旧局'
+                    : g.maintenance.notice || '维护完成后可重新选桌'
+                  : g.genre + '　·　' + g.description}
               </small>
             </div>
           </button>
@@ -546,7 +578,7 @@ function Home({ r, owner, data, open, protect, choose, run }) {
   )
 }
 
-function Room({ r, me, owner, roomId, guard, open, run, mutate }) {
+function Room({ maintenance, r, me, owner, roomId, guard, open, run, mutate }) {
   if (!r)
     return (
       <section class="pane empty">
@@ -571,17 +603,23 @@ function Room({ r, me, owner, roomId, guard, open, run, mutate }) {
               <small>好友房 · {r.members.length} / 12 人</small>
               <h2>房间 {r.code}</h2>
             </div>
-            <button onClick={() => open('invite')}>
+            <button disabled={!!maintenance} onClick={() => open('invite')}>
               <Icon i="user-plus" />
               邀请好友
             </button>
           </div>
           {r.requests.map((p) => (
             <Person p={p} note="申请加入房间">
-              <button onClick={() => mutate('rooms/review', { roomId, userId: p.id, allow: true })}>
+              <button
+                disabled={!!maintenance}
+                onClick={() => mutate('rooms/review', { roomId, userId: p.id, allow: true })}
+              >
                 同意
               </button>
-              <button onClick={() => mutate('rooms/review', { roomId, userId: p.id, allow: false })}>
+              <button
+                disabled={!!maintenance}
+                onClick={() => mutate('rooms/review', { roomId, userId: p.id, allow: false })}
+              >
                 拒绝
               </button>
             </Person>
@@ -597,7 +635,16 @@ function Room({ r, me, owner, roomId, guard, open, run, mutate }) {
               <button onClick={() => open('switch')}>{r.game ? '更换游戏' : '选择游戏'}</button>
             )}
           </div>
-          {r.game && (
+          {maintenance && (
+            <p class="maintenance" role="status">
+              {maintenance.mode === 'draining'
+                ? '已停止开局，当前对局可继续至 ' +
+                  new Date(maintenance.deadline).toLocaleTimeString('zh-CN', { hour12: false })
+                : '维护中，正在释放旧对局'}
+              　{maintenance.notice}
+            </p>
+          )}
+          {r.game && (!maintenance || r.matchId) && (
             <div class="seats">
               {Array.from({ length: r.game.maxPlayers }, (_, i) => {
                 const p = occupied.find((x) => x.seat === i + 1)
@@ -624,7 +671,11 @@ function Room({ r, me, owner, roomId, guard, open, run, mutate }) {
           )}
           {r.matchId ? (
             <div class="actions">
-              <button class="primary" onClick={() => run(() => joinGame(r.matchId))}>
+              <button
+                disabled={!!maintenance && (!self.seat || maintenance.mode !== 'draining')}
+                class="primary"
+                onClick={() => run(() => joinGame(r.matchId))}
+              >
                 {self.seat ? '进入对局' : '进入观战'}
               </button>
               {owner && (
@@ -640,7 +691,8 @@ function Room({ r, me, owner, roomId, guard, open, run, mutate }) {
               )}
             </div>
           ) : (
-            r.game && (
+            r.game &&
+            !maintenance && (
               <div class="actions">
                 {self.seat ? (
                   <>
@@ -667,7 +719,9 @@ function Room({ r, me, owner, roomId, guard, open, run, mutate }) {
               </div>
             )
           )}
-          {r.game && !r.matchId && <small>至少 {r.game.minPlayers} 人入座，所有玩家准备后由房主开始。</small>}
+          {r.game && !maintenance && !r.matchId && (
+            <small>至少 {r.game.minPlayers} 人入座，所有玩家准备后由房主开始。</small>
+          )}
           {r.game?.entry && (
             <p>第三方游戏由 {new URL(r.game.entry).host} 提供，会收到你的局内身份及个人视图。</p>
           )}
@@ -750,8 +804,9 @@ function Room({ r, me, owner, roomId, guard, open, run, mutate }) {
     </div>
   )
 }
-function Invite({ data, r, roomId, mutate, note }) {
+function Invite({ maintenance, data, r, roomId, mutate, note }) {
   const [link, setLink] = useState('')
+  if (maintenance) return <p>该游戏即将维护或正在维护，已暂停邀请。</p>
   return (
     <div class="stack">
       <p>此链接 30 分钟内有效，最多邀请 6 人。</p>
@@ -803,7 +858,7 @@ function Invite({ data, r, roomId, mutate, note }) {
     </div>
   )
 }
-function Friends({ data, mutate, note, roomId }) {
+function Friends({ maintenance, data, mutate, note, roomId }) {
   return (
     <div class="columns">
       <section class="pane">
@@ -836,7 +891,10 @@ function Friends({ data, mutate, note, roomId }) {
               <button onClick={() => mutate('friends/accept', { userId: p.id })}>同意</button>
             )}
             {p.status === 'accepted' && roomId && (
-              <button onClick={() => mutate('rooms/invite', { roomId, target: p.id }, () => note('已邀请'))}>
+              <button
+                disabled={!!maintenance}
+                onClick={() => mutate('rooms/invite', { roomId, target: p.id }, () => note('已邀请'))}
+              >
                 邀请
               </button>
             )}
@@ -936,7 +994,7 @@ function Developer({ data, mutate, note }) {
         <h2>游戏接入</h2>
         <p>
           提交独立部署的 HTTPS 游戏页面。页面需要允许平台嵌入，使用浏览器 SDK
-          获取局内视图和提交操作。自定义规则在独立游戏工程构建签名，由平台维护者审核安装。
+          获取局内视图和提交操作。自定义规则在独立游戏工程构建签名，由平台维护者审核、暂存和预检。审核通过后，平台会单独安排开放。
         </p>
         <div class="actions">
           <a class="button" href="/openapi.json" target="_blank" rel="noreferrer">
@@ -951,6 +1009,9 @@ function Developer({ data, mutate, note }) {
           <a class="button" href="/boundaries.md" target="_blank" rel="noreferrer">
             工程边界
           </a>
+          <a class="button" href="/game-updates.md" target="_blank" rel="noreferrer">
+            独立更新规范
+          </a>
         </div>
         <h3>我的提交</h3>
         {data.applications.map((a) => (
@@ -958,7 +1019,7 @@ function Developer({ data, mutate, note }) {
             <b>
               {a.manifest.name} · {a.manifest.version}
             </b>
-            <small>{{ pending: '待审核', approved: '已通过', rejected: '已拒绝' }[a.status]}</small>
+            <small>{{ pending: '待审核', approved: '审核通过', rejected: '已拒绝' }[a.status]}</small>
           </div>
         ))}
         {!data.applications.length && <small>暂无提交</small>}
