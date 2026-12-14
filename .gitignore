@@ -31,3 +31,9 @@ credentials.json
 secrets.json
 id_rsa
 id_ed25519
+# Never distribute signing or temporary delivery directories from a game.
+.signing/
+projects/*/.env*
+projects/*/.local/
+projects/*/coverage/
+projects/*/.cache/

@@ -1,14 +1,39 @@
 name: Platform
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
 permissions:
   contents: read
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      platform: ${{ steps.scope.outputs.platform }}
+      games: ${{ steps.scope.outputs.games }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/
+      - id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: node .github/changed-projects.mjs
   verify:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/projects/
       - uses: actions/setup-node@v4
         with:
           node-version: '24.13.0'
@@ -16,11 +41,17 @@ jobs:
       - run: npm run build
       - run: npm test
   game-starter:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.agents/skills/nan-tabletop-integration/
+            /sdk/
       - uses: actions/setup-node@v4
         with:
           node-version: '24.13.0'
@@ -34,3 +65,32 @@ jobs:
           npm test
           npm run build
           node scripts/check.mjs . my-table release
+  game:
+    needs: changes
+    if: needs.changes.outputs.games != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(needs.changes.outputs.games) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /projects/${{ matrix.id }}/
+            /.agents/skills/nan-tabletop-integration/scripts/check.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.0'
+      - name: Build and check one unsigned game
+        working-directory: projects/${{ matrix.id }}
+        env:
+          GAME_ID: ${{ matrix.id }}
+        run: |
+          npm ci
+          npm run build
+          npm test
+          node "$GITHUB_WORKSPACE/.agents/skills/nan-tabletop-integration/scripts/check.mjs" . "$GAME_ID" release

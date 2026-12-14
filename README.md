@@ -4,6 +4,18 @@
 
 **先读 [工程边界与发布权限](docs/boundaries.md)。** 平台可单独检出、构建和运行。游戏开发者使用自己的项目和 `$nan-tabletop-integration`，无需平台源码或数据库权限。
 
+## 游戏源码与维护目录
+
+| 游戏 | 工程目录 | 游戏 ID |
+|---|---|---|
+| 宝石牌桌 | [projects/gem-ateliers](projects/gem-ateliers/) | gem-ateliers |
+| 四色牌桌 | [projects/color-rush](projects/color-rush/) | color-rush |
+| 街区置业 | [projects/property-tycoon](projects/property-tycoon/) | property-tycoon |
+| 千帆港 | [projects/manila](projects/manila/) | manila |
+| 潮汐泡泡战 | [projects/tide-pop](projects/tide-pop/) | tide-pop |
+
+维护一款游戏时直接进入对应目录，执行 `npm ci`、`npm run build` 和 `npm test`。各工程保留自己的 SDK、锁文件和构建产物。单游戏 PR 只改一个目录，CI 在独立环境验证。源代码入库不会自动上线。实际可用版本以目标大厅的 `/api/v1/games/status` 为准。详见[单目录开发与交付](docs/projects.md)。
+
 ## 单款游戏更新
 
 [发布、维护和回退手册](docs/game-updates.md) 适用于所有游戏。审核通过后先暂存，预检成功再开放。升级只维护目标游戏，截止时玩家回原好友房，其他游戏继续运行。大厅自动刷新，无需改动平台工程。机器入口 `/.well-known/nan-platform.json` 的 updates 提供状态接口和事件约定。

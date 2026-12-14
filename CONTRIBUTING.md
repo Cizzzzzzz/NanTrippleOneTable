@@ -2,16 +2,16 @@
 
 **[查看大家在做的游戏](https://github.com/infinityyf/NanTrippleOneTable/issues?q=is%3Aissue+is%3Aopen+%22%5B%E6%B8%B8%E6%88%8F%5D%22) · [提出游戏或认领任务](https://github.com/infinityyf/NanTrippleOneTable/issues/new?template=game.md) · [游戏接入工具包](.agents/skills/nan-tabletop-integration/SKILL.md)**
 
-想参与已有游戏，可以在对应的 Issue 留言，说明愿意负责的一件事和验收方式。例如「我来检查手机横屏，交付两种尺寸的截图和可复现的问题清单」。项目负责人会提供游戏仓库或测试入口。有现成讨论时直接回复即可。
+想参与已有游戏，可以在对应的 Issue 留言，说明愿意负责的一件事和验收方式。例如「我来检查手机横屏，交付两种尺寸的截图和可复现的问题清单」。项目负责人会提供游戏目录或测试入口。有现成讨论时直接回复即可。
 
 | 我想做什么 | 在哪里协作 | 怎么交付 |
 | --- | --- | --- |
-| 增加一款游戏 | 在此登记，由维护者核对并确认唯一 ID，游戏负责人建立独立仓库 | 在原 Issue 更新试玩进度，向维护者交付版本包 |
-| 补玩法、界面、美术或音效 | 对应游戏仓库 | 向该仓库提交 PR，素材附来源和授权范围 |
+| 增加一款游戏 | 在此登记，由维护者核对并确认唯一 ID，在 `projects/<gameId>/` 建立独立工程 | 在原 Issue 更新试玩进度，向维护者交付版本包 |
+| 补玩法、界面、美术或音效 | 对应游戏目录 | 向本站提交仅含该目录的 PR，素材附来源和授权范围 |
 | 试玩、提建议、补教程 | 对应游戏的 Issue | 给出版本、设备、步骤、预期和实际表现，截图遮住个人信息 |
 | 改平台、SDK 或接入文档 | 本仓库 | 先说明影响范围，单独提 PR 并附测试结果 |
 
-平台和每款游戏独立维护。参与游戏无需大厅仓库写权限、管理员账号、数据库或发布私钥。平台仓库不接收整款游戏的源码、构建目录和素材包。不要在公开 Issue 或 PR 上传登录凭据、邀请链接、签名私钥、真实玩家数据或未授权素材。
+平台和每款游戏独立维护。参与游戏无需大厅仓库写权限、管理员账号、数据库或发布私钥。本站仓库统一保存各款游戏的源码与允许公开的素材。每次仅提交一款游戏的变更，排除依赖、签名和构建目录。见[单目录开发](docs/projects.md)。不要在公开 Issue 或 PR 上传登录凭据、邀请链接、签名私钥、真实玩家数据或未授权素材。
 
 ## 从第一个可玩的回合开始
 
@@ -20,8 +20,8 @@
 ```sh
 git clone --depth 1 https://github.com/infinityyf/NanTrippleOneTable.git
 cd NanTrippleOneTable
-node .agents/skills/nan-tabletop-integration/scripts/new-game.mjs ../my-table my-table
-cd ../my-table
+node .agents/skills/nan-tabletop-integration/scripts/new-game.mjs projects/my-table my-table
+cd projects/my-table
 npm ci
 npm test
 npm run build
@@ -29,7 +29,7 @@ node scripts/check.mjs . my-table release
 npm start
 ```
 
-打开终端显示的本机地址，切换席位和观众，试着完成一局计分。停止时按 Ctrl+C。新工程和平台目录并列，自带锁文件、SDK、规则、测试及打包脚本。只把新工程放进自己的游戏仓库。也可单独分发整个 [nan-tabletop-integration 目录](.agents/skills/nan-tabletop-integration)，保留其中的隐藏文件，用同一脚本初始化。使用 Codex 时可把它作为 `$nan-tabletop-integration` 使用。
+打开终端显示的本机地址，切换席位和观众，试着完成一局计分。停止时按 Ctrl+C。新工程自带锁文件、SDK、规则、测试及打包脚本，在本仓库对应目录维护。也可单独分发整个 [nan-tabletop-integration 目录](.agents/skills/nan-tabletop-integration)，保留其中的隐藏文件，用同一脚本初始化。使用 Codex 时可把它作为 `$nan-tabletop-integration` 使用。
 
 1. 在 `game.json` 描述游戏，在 `rules.js` 实现初始化、合法动作、每席视图和结算。给 `rules.test.js` 增加完整对局和非法动作测试。
 2. 在 `ui.js` 和 `game.css` 实现桌面。通过 SDK 的 `view.me` 和 `view.players` 读取身份，按 `id` 匹配玩家，`seat` 表示席位，`avatar` 可以为 0。检查旁观、断线恢复和返回房间。
