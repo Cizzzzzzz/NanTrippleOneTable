@@ -39,9 +39,6 @@ main{min-height:100dvh;display:flex;gap:clamp(16px,1.7vw,34px);align-items:cente
 .tokens:has(>.pawn:nth-child(5)){display:grid;grid-template-columns:repeat(3,max-content);justify-content:center;align-content:center;gap:.16cqw .55cqw}.tokens:has(>.pawn:nth-child(5)) .pawn{width:1.43cqw;font-size:1.02cqw}
 .pawn.current{outline:1.5px solid #ffc745;outline-offset:1px}.pawn.jump{position:relative;z-index:4}
 .tag{width:1.6cqw;aspect-ratio:1;font-size:1.15cqw;box-shadow:none;border-width:1px;margin-left:3%}
-.buildings{display:flex;gap:.15cqw;margin-right:.4cqw}
-.buildings i{width:1.4cqw;height:1.25cqw;background:#065c33;clip-path:polygon(50% 0,100% 46%,90% 46%,90% 100%,10% 100%,10% 46%,0 46%)}
-.hotel i{width:2.4cqw;background:#b32225}
 .mat{grid-area:2/2/8/11;background:var(--mat);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:3.7cqw 5cqw 4cqw;position:relative;min-height:0;font-size:clamp(12px,1.6cqw,18px)}
 .mat:before{content:'';position:absolute;inset:1.4cqw;border:1px solid #38564977;pointer-events:none}
 .mast,.middle,.title,.price,footer,.pair,.strip,#actions{display:flex;align-items:center}
@@ -149,7 +146,6 @@ output,#tip:not(:empty){position:fixed;left:50%;bottom:30px;transform:translateX
   #actions:has(select) input{max-width:12cqw}
   #actions:has(:nth-child(3)) button{font-size:2.95cqw}
   .tokens:has(>.pawn:nth-child(4)):not(:has(>.pawn:nth-child(5))){display:grid;grid-template-columns:repeat(2,max-content);gap:.12cqw .55cqw}
-  .buildings i{width:1.24cqw}
   .square.news .value{font-size:2cqw}
 }
 .avatar{position:relative;isolation:isolate;border:1.5px solid var(--paper)}
@@ -327,3 +323,60 @@ dialog:has(.wardrobe){width:480px}
  .roleOption[aria-pressed=true]:after{width:17px;font-size:13px;line-height:17px}
 }
 @media(prefers-reduced-motion:reduce){#hero,#hero .faceArt,.roleOption .figure{animation:none;transition:none}}
+/* Finished lots keep their district, owner and cost legible around the miniature. */
+.square.developed{
+  grid-template-rows:23% 0 56% 21%;
+  grid-template-columns:56% 44%;
+}
+.developed .stripe,.developed b,.developed .symbol{grid-column:1/-1}
+.developed .stripe{grid-row:1}
+.square.developed b{
+  grid-row:1;z-index:1;font-size:1.32cqw;letter-spacing:0;
+  margin-left:18%;color:#152f3b;text-shadow:0 .08cqw #ffffff9c
+}
+.square.developed.long b{font-size:1.17cqw}
+.developed .tag{width:1.46cqw;font-size:1.01cqw}
+.square.developed .value{grid-column:1;font-size:1.26cqw}
+.countBuild{
+  grid-row:4;grid-column:2;align-self:center;justify-self:center;
+  margin:0 .32cqw .15cqw 0;padding:.12cqw .26cqw .14cqw;
+  font-size:1.07cqw;font-weight:900;color:#185449;letter-spacing:0;
+  background:#d3f3cf;border-radius:.35cqw
+}
+[data-level="5"] .countBuild{color:#972f21;background:#ffde9b}
+.streetscape{display:block;pointer-events:none;flex:none}
+.square .symbol>.streetscape{width:99%;height:100%;transform-origin:50% 85%;filter:none;visibility:visible}
+.developed .symbol:has(.pawn) .streetscape{left:0;width:68%}
+.developed .symbol:has(.pawn:nth-child(3)) .streetscape{width:55%}
+.developed .tokens:has(.pawn){
+  display:grid;grid-template-columns:max-content;justify-content:center;
+  gap:.25cqw;left:67%;right:2%
+}
+.developed .tokens:not(:has(>.pawn:nth-child(3))) .pawn.costumed,
+.developed .tokens:has(.pawn) .pawn{margin:0;width:2.06cqw;font-size:1.44cqw}
+.developed .tokens:has(.pawn):not(:has(>.pawn:nth-child(2))) .pawn{width:2.45cqw}
+.developed .tokens:has(>.pawn:nth-child(3)){
+  grid-template-columns:repeat(2,max-content);left:54%;gap:.21cqw .25cqw
+}
+.developed .tokens:has(>.pawn:nth-child(3)) .pawn{width:1.66cqw;font-size:1.19cqw;box-shadow:none;border:0}
+.developed .tokens:has(>.pawn:nth-child(5)) .pawn{width:1.41cqw;font-size:1.01cqw}
+.developed .pawn.current{outline-offset:0;outline-width:.12cqw}
+#sheet .deed .builtTitle{
+  background:linear-gradient(#d8f5ff,#fff9d9 84%);border-top-width:9px;
+  min-height:94px;gap:4%;padding:4px;letter-spacing:1px
+}
+.builtTitle .streetscape{width:49%;max-height:104px}
+#sheet .assetRow .streetscape{width:48px;max-width:16%;margin:-3px 0}
+@media(max-width:550px){
+  .square.developed b{font-size:2.03cqw;margin-left:22%;letter-spacing:-.06em}
+  .square.developed.long b{font-size:1.76cqw}
+  .developed .tag{width:1.94cqw;font-size:1.51cqw;margin-left:2%;border:none}
+  .square.developed .value{font-size:1.85cqw;letter-spacing:-.04em}
+  .countBuild{font-size:1.62cqw;padding:.14cqw .19cqw;margin-right:.22cqw}
+  .developed .tokens:has(.pawn) .pawn{width:2.48cqw;font-size:1.96cqw;border:0;box-shadow:none}
+  .developed .tokens:has(.pawn):not(:has(>.pawn:nth-child(2))) .pawn{width:2.62cqw}
+  .developed .tokens:has(>.pawn:nth-child(3)) .pawn{width:1.73cqw;font-size:1.55cqw}
+  .developed .tokens:has(>.pawn:nth-child(5)) .pawn{width:1.65cqw;font-size:1.49cqw}
+  #sheet .deed .builtTitle{font-size:19px;min-height:70px}
+  #sheet .assetRow:has(.streetscape){padding-inline:6px;gap:4px;font-size:13px}
+}

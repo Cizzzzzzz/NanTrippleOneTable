@@ -1,3 +1,5 @@
+import {board,groups} from './table.js'
+import {streetscape} from './buildings.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {visibleFaces} from './dice.js'
@@ -44,4 +46,24 @@ test('同名同头像的玩家按 ID 分开记忆，变更对局默认本人，�
     assert.equal(selectRole({...v,...patch},'captain'),false)
   assert.equal(selectRole(v,'custom-url'),false)
   assert.equal(selectedRole(v,v.me).id,'pilot')
+})
+
+test('街道按地契等级显示栋数，酒店替换房屋，出售后恢复原图',()=>{
+  const before=structuredClone(board)
+  for(const lot of board){
+    for(const level of [0,1,2,3,4,5,4,3,2,1,0]){
+      const image=streetscape(lot,level)
+      if(lot.kind!=='lot'||!level){assert.equal(image,'');continue}
+      assert.equal((image.match(/class="house"/g)??[]).length,level===5?0:level)
+      assert.equal((image.match(/class="hotel"/g)??[]).length,level===5?1:0)
+      assert.doesNotMatch(image,/NaN|undefined|<script|<image|href=|url\(/)
+    }
+  }
+  assert.deepEqual(board,before)
+})
+test('同级别有七组街区造型，空地及无效等级没有建筑',()=>{
+  const lots=groups.slice(0,7).map(ids=>board[ids[0]])
+  for(let level=1;level<=5;level++)
+    assert.equal(new Set(lots.map(lot=>streetscape(lot,level))).size,7)
+  for(const n of [0,null,undefined,1.5,'3',6,-1])assert.equal(streetscape(lots[0],n),'')
 })

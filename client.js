@@ -4,6 +4,7 @@ import {panels,housing} from './panels.js'
 import {animate,showDice,audioSwitch,tick,fly} from './motion.js'
 import {icon,symbolFor} from './icons.js'
 import {portrait} from './identity.js'
+import {model} from './buildings.js'
 import {harbor} from './harbor.js'
 import {figure,selectedRole} from './characters.js'
 let v,animating=false,stamp=0
@@ -34,7 +35,31 @@ function populate(){
   $('#news').prepend(icon('news'));$('#fund').prepend(icon('fund'))
   $('#manage').prepend(icon('key'));$('#offer').prepend(icon('trade'))
 }
-function updateBoard(){
+// Only rebuild a street when its construction stage changes. The SDK owns all levels.
+function updateLot(t,b,l,i,previous){
+  const level=l.level, label=level?housing(level):''
+  const details=b.name+' '+money(b.price)+' 第'+(i+1)+'格'+(l.owner?' · '+name(l.owner):'')+(label?' · '+label:'')
+  t.setAttribute('aria-label',details)
+  t.title=details
+  if(Number(t.dataset.level||0)===level)return
+  const symbol=t.querySelector('.symbol')
+  symbol.querySelector(':scope > svg').remove()
+  t.querySelector('.countBuild')?.remove()
+  t.dataset.level=String(level)
+  t.classList.toggle('developed',level>0)
+  if(!level){
+    symbol.prepend(icon(symbolFor(b)))
+    return
+  }
+  const scene=model(b,level)
+  symbol.prepend(scene)
+  t.append(make('span','countBuild',level===5?'酒店':level+'栋'))
+  if(previous!==undefined&&level>previous){
+    animate(scene,[{transform:'translateY(-9%) scale(.72)',opacity:.4},
+      {transform:'scale(1.055)',opacity:1,offset:.62},{transform:'none'}],390)
+  }
+}
+function updateBoard(previous){
   const s=v.data
   pieces.clear()
   for(const [i,t]of squares.entries()){
@@ -48,13 +73,8 @@ function updateBoard(){
       const owner=make('span','tag '+colorOf(v,l.owner),String(l.owner))
       owner.title=name(l.owner)
       tag.append(owner)
-      if(l.level){
-        const houses=make('span','buildings '+(l.level===5?'hotel':''))
-        houses.title=housing(l.level)
-        for(let k=0;k<(l.level===5?1:l.level);k++)houses.append(make('i'))
-        tag.append(houses)
-      }
     }
+    if(b.kind==='lot')updateLot(t,b,l,i,previous?.lands[i].level)
     if(b.price)t.querySelector('.value').textContent=l.mortgaged?'已抵押':money(b.price)
   }
   for(const p of living(s)){
@@ -281,7 +301,7 @@ function render(next,old){
     (old.data.phase==='roll'&&!old.data.dice&&!!s.dice)||
     (old.data.phase==='end'&&old.data.doubles>0&&s.track.length>0)||
     (old.data.phase==='utility'&&s.meter!==null))
-  updateBoard();people();refreshLooks()
+  updateBoard(changed?old.data:null);people();refreshLooks()
   showDice(s.meter??s.dice??[1,4],rolling)
   if(changed&&(s.track.length||rolling))sequence(old,stamp,rolling)
   else prompt()

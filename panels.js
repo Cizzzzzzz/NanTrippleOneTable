@@ -1,6 +1,7 @@
 import {make,button,$,toast} from './ui.js'
 import {board,controls,groups,districts,player,rent,stock,titles,money,railRents,living,settings,transferable,cards,describeCard,decks,passName,utilityRate,canOffer} from './table.js'
 import {animate} from './motion.js'
+import {model} from './buildings.js'
 import {icon,symbolFor} from './icons.js'
 import {portrait,avatarIndex} from './identity.js'
 import {colorOf} from './table.js'
@@ -68,7 +69,10 @@ export function panels(ctx){
     const card=make('article','deed')
     const title=make('h3','',b.name)
     title.style.borderTopColor=districts[b.g][1]
-    title.prepend(icon(symbolFor(b)))
+    if(l.level){
+      title.className='builtTitle'
+      title.prepend(model(b,l.level))
+    }else title.prepend(icon(symbolFor(b)))
     card.append(title,priceRow(districts[b.g][0]+'组 · 地价',money(b.price)),
       priceRow('产权',owner?name(owner)+(l.mortgaged?' · 已抵押':b.build?' · '+housing(l.level):''):'银行待售'),
       priceRow('当前租金',owner?rentText(s,i):'—'))
@@ -150,6 +154,7 @@ export function panels(ctx){
       const b=board[i],l=s.lands[i],r=button('',()=>deed(i),'assetRow')
       r.style.borderLeftColor=districts[b.g][1]
       r.append(make('b','',b.name),make('small','',l.mortgaged?'已抵押':p?b.build?housing(l.level):districts[b.g][0]:l.owner?name(l.owner):'待售'),make('b','',l.owner?rentText(s,i):money(b.price)))
+      if(l.level)r.prepend(model(b,l.level))
       sheet.append(r)
     }
     if(p)sheet.append(button('查看全部地契',()=>book(),'wide'))
