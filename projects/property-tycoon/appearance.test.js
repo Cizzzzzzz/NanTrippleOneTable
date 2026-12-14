@@ -129,3 +129,26 @@ test('同级别有七组街区造型，空地及无效等级没有建筑',()=>{
     assert.equal(new Set(lots.map(lot=>streetscape(lot,level))).size,7)
   for(const n of [0,null,undefined,1.5,'3',6,-1])assert.equal(streetscape(lots[0],n),'')
 })
+
+test('非连续席位的机器人按座次显示不同角色，真人换装与刷新不改变它们的身份和行动',()=>{
+  const seats=[1,3,5],bots=[1,5]
+  const {state,views}=run(driver,{op:'setup',seats,bots})
+  const ids=data=>data.players.map(p=>p.role)
+  for(const data of views)assert.deepEqual(ids(data),['captain','self','courier'])
+  const changed=run(driver,{op:'act',seats,state,seat:3,action:{type:'chooseRole',role:'artist'}})
+  const reload=run(driver,{op:'project',seats,state:JSON.parse(JSON.stringify(changed.state))})
+  for(const data of reload.views){
+    assert.deepEqual(ids(data),['captain','artist','courier'])
+    assert.equal(data.serial,views[0].serial)
+    assert.equal(data.actor,views[0].actor)
+    assert.ok(!('deck' in data))
+  }
+  for(const s of bots){
+    const view=reload.views[seats.indexOf(s)+1]
+    const {action}=run(driver,{op:'bot',seats,seat:s,view})
+    if(s===view.actor)assert.equal(action.type,'roll')
+    else assert.equal(action,null)
+  }
+  const six=[1,2,3,4,5,6]
+  assert.equal(new Set(ids(driver.setup({seats:six,bots:six}))).size,6)
+})
