@@ -8,7 +8,7 @@
 
 ## 本机试玩
 
-用 Node.js 24.13 或更高版本。解压 [本机包](dist/color-rush-2.0.0-local.zip)，双击 play.cmd，或在解压目录运行 `node server.mjs`。打开 [本机牌桌](http://127.0.0.1:19846/)，默认与三位电脑玩家对局。源代码目录也可执行 `npm ci` 和 `npm start`。
+用 Node.js 24.13 或更高版本。解压 `dist/color-rush-2.0.0-local.zip`，双击 play.cmd，或在解压目录运行 `node server.mjs`。打开 [本机牌桌](http://127.0.0.1:19846/)，默认与三位电脑玩家对局。源代码目录也可执行 `npm ci` 和 `npm start`。
 
 - 点击亮起的手牌后再点一次、点出牌按钮，或拖到中央明牌上。左边的牌背用于摸牌。手牌很多时可以横向滑动。
 - 点左上角返回箭头可新开电脑陪玩、同机轮流或多窗口桌。选人数，再由首席选基础或扩展、单局或累计赛。发牌后配置锁定。
@@ -32,4 +32,4 @@
 - `npm ci`、`npm test`、`npm run build`、`npm run check` 依次安装依赖、测试规则、生成发布包、检查契约及独立规则进程。
 - `npm run local` 会构建无需再次安装依赖的 dist/local。启动后用 `npm run check:ui` 运行 Edge 验收，截图在 output/playwright。PORT 可改本机服务端口。
 - `npm run check:platform` 对 NAN_PLATFORM 指定的大厅做公开接口只读核对，默认地址是 http://127.0.0.1:4310 。缺少资源声明或版本契约会返回非零状态。
-- [平台接入分析与验收记录](INTEGRATION.md) 说明游戏标识、玩家代号、头像编号和上线前的缺口。[素材与授权](ASSETS.md) 记录了本项目的资源来源。
+- [平台接入分析与验收记录](INTEGRATION.md) 说明游戏标识、玩家代号、头像编号和上线验收。[素材与授权](ASSETS.md) 记录了本项目的资源来源。

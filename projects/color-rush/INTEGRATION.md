@@ -6,7 +6,7 @@
 
 ## 云端上线记录
 
-- [发布源码提交](https://github.com/infinityyf/NanTrippleOne-ColorRush/commit/295feeb7b874a7a3a0ecd261ca8cd05034906c1b) 在独立目录重建通过，产物与签名输入逐字节相同。游戏的 Ed25519 签名由专属环境生成，发布包未包含签名私钥。
+- [发布源码提交](https://github.com/infinityyf/NanTrippleOneTable/commit/295feeb7b874a7a3a0ecd261ca8cd05034906c1b) 在独立目录重建通过，产物与签名输入逐字节相同。游戏的 Ed25519 签名由专属环境生成，发布包未包含签名私钥。
 - 云端验收使用独立库。通过真实大厅和 SDK 的双窗口测试，1、3 号位的两位测试玩家完成邀请、准备和开局。桌面与手机尺寸浏览器中的玩家代号和头像编号 0、7 对应一致。手牌隔离、刷新恢复、最终计分 3 比 0、返回房间均通过。验收服务已经关闭。
 - 正式安装前备份了平台数据库和资源，随后绑定本游戏公钥并安装已验证的包。发布后原四款游戏的版本和资源包标识保持不变。正式大厅没有创建验收账号。
 - 正式站在桌面 1440 像素和手机 390 像素视口可见 2–10 人入口，使用大厅默认卡牌封面。SDK、身份、头像范围、发布格式、资源发现和精确版本契约六项核对通过。
@@ -23,12 +23,12 @@ npm run check:platform
 | 项目 | 值 | 接入处理 |
 | --- | --- | --- |
 | 游戏 ID | `color-rush` | 本工程固定标识。核对 `gameId`、`game.id` 与构建清单 |
-| 版本 | `2.0.0` | 核对 `version` 及 `game.version`。旧版本的对局留给原规则和原页面 |
+| 版本 | `2.0.0` | 核对 `version` 及 `game.version`。仅维护截止前可重连旧局。截止后回原好友房，开放后重新选桌 |
 | 规则驱动 | `color-rush-v2` | 自定义规则包，2–10 人，主题 cards，类别派对卡牌 |
 | SDK | 1 | 可信宿主通过 iframe 和 MessageChannel 发送整份视图，页面只经 SDK 操作 |
-| 产物 | [release.json](dist/release.json) 和 [resources](dist/resources) | 74 项资源，共 980310 字节，启动资源 152760 字节 |
-| 契约 | [contract.json](dist/contract.json) | 从同一包导出，含 min、max、action、view |
-| 本机包 | [color-rush-2.0.0-local.zip](dist/color-rush-2.0.0-local.zip) | 只包含本机启动程序和运行所需文件，用于体验 |
+| 产物 | `dist/release.json` 和 `dist/resources` | 74 项资源，共 980310 字节，启动资源 152760 字节 |
+| 契约 | `dist/contract.json` | 从同一包导出，含 min、max、action、view |
+| 本机包 | `dist/color-rush-2.0.0-local.zip` | 只包含本机启动程序和运行所需文件，用于体验 |
 
 ## ID 与头像
 
@@ -47,19 +47,9 @@ npm run check:platform
 
 **头像的适用范围**　验证的是编号一致性。目前 SDK 没有头像图像地址、图片摘要或公开的编号到图像对照表。现有插画来自游戏自己的资源包，未证明和大厅头像画面相同。若要求完全一致，建议平台维护者独立提供允许分发的头像资源和编号、版本及摘要对照，游戏侧可在下一版替换对应资源并逐号比对。旧客户端仍可继续使用数字编号。
 
-## 旧版本机大厅检查记录
+## 检查目标大厅
 
-以下是发布前对本机 4310 旧实例的检查结果。当前公网检查见上方云端记录。
-
-| 检查项 | 实测 | 判断 |
-| --- | --- | --- |
-| [发现接口](http://127.0.0.1:4310/.well-known/nan-platform.json) | protocol 为 1，通信方式 iframe+MessageChannel | 通过 |
-| [SDK 类型](http://127.0.0.1:4310/sdk/client.d.ts) 与 [接入手册](http://127.0.0.1:4310/integration.md) | Player 包含 id、name、avatar、seat | 通过 |
-| [OpenAPI](http://127.0.0.1:4310/openapi.json) | profileRequest 的 avatar 为 0–7，游戏包逐号有图 | 通过 |
-| [发布格式](http://127.0.0.1:4310/release.schema.json) | 有 resources 字段，但发现接口未声明 resources.format 为 1 | 待维护者确认该实例的资源服务与发现信息一致 |
-| [本游戏版本契约](http://127.0.0.1:4310/contracts/color-rush/2.0.0.json) | HTTP 404 | 该实例未公开此版本。安装后需要再与本包逐项核对 |
-
-本机 4310 实例未因这次云端部署而修改。使用默认地址执行检查，若上述两项仍然缺失，会返回非零退出码。
+检查前将 `NAN_PLATFORM` 设为目标大厅，读取发现接口中的 `resources` 和 `updates`。本机预览不会自动安装正式版本。已开放版本的契约按本游戏 ID 与版本读取，候选阶段使用本地包的 contract。缺少模板或版本时先核对环境，不能用本机目录判断正式站状态。
 
 ## 规则流转与隐私
 
@@ -72,7 +62,7 @@ npm run check:platform
 
 - 独立拷贝安装和构建通过。17 项测试覆盖 2–10 席两种模式、空席、牌数守恒、质疑、报单、换手、旧局投影恢复、累计结算、长 ID 和同名同头像。独立规则进程调用 7 次，资源摘要及接入 Skill 检查通过。
 - 解压本机包后用 Edge 通过电脑对局、同机隐私交接、双窗口邀请、旁观、刷新后回应 +4、换手、抓漏报及自动结算。对照本人、对手、旁观者的代号、昵称和编号 0、3，刷新后一致。重复提交、失效行动版本和控制权转移检查通过。
-- [桌面](output/playwright/table.png) · [手机尺寸](output/playwright/phone.png) · [扩展设置](output/playwright/options.png) · [质疑](output/playwright/challenge.png) · [换手](output/playwright/exchange.png) · [结算](output/playwright/result.png)
+- 本机运行浏览器验收脚本后，截图保存在本项目的 `output/playwright/`，不随源码交付。
 - 以上为本机浏览器和回环服务测试。云端浏览器测试使用模拟视口，未覆盖实体手机网络和触屏。
 
 | 文件 | SHA-256 |
