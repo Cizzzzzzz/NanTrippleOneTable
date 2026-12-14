@@ -1,26 +1,26 @@
 import {z} from 'zod'
 import {ensure} from './runtime.js'
 import {packs,commissions} from './collection.js'
-import {blank,position,total,invoice,config,validPick,qualify,reserveGift} from './model.js'
+import {blank,position,total,invoice,config,validPick,qualify,reserveGift,goldToken,checkReturn} from './model.js'
 const obj=z.strictObject
 const int=(a,b)=>z.int().min(a).max(b)
 const seat=int(1,12), seatOrNull=seat.nullable()
 const vector=z.array(int(0,80)).length(5), wallet=z.array(int(0,40)).length(6)
 const id=z.string().regex(/^m[012][0-3][0-4]$/)
 const pack=int(0,2)
-const settings=obj({capacity:int(5,18),maxPick:int(1,5),storage:int(1,5),duplicates:z.boolean(),reserveGold:z.boolean(),rounds:int(0,50)})
+const settings=obj({capacity:z.literal(config.capacity),storage:z.literal(config.storage),target:z.literal(config.target)})
 const offer=obj({id,pack,color:int(0,4),name:z.string(),points:int(1,9),price:vector,art:z.int()})
 const portrait=obj({art:z.int(),name:z.string(),need:vector,points:z.int()})
-const player=obj({seat,wallet,discount:vector,score:z.int(),stock:z.array(offer),held:int(0,5),portraits:z.array(portrait)})
+const player=obj({seat,wallet,discount:vector,score:z.int(),stock:z.array(offer),held:int(0,3),portraits:z.array(portrait)})
 const actions={
-  rules:{settings},collect:{take:wallet,give:wallet},reserve:{id},draw:{pack},
-  purchase:{id,gold:vector},claim:{art:z.int()},pass:{},finish:{},vote:{yes:z.boolean()}
+  collect:{take:wallet,give:wallet},reserve:{id,give:wallet.optional()},draw:{pack,give:wallet.optional()},
+  purchase:{id,gold:vector},claim:{art:z.int()}
 }
 const action=z.discriminatedUnion('type',Object.entries(actions).map(([type,spec])=>obj({type:z.literal(type),...spec})))
 const view=obj({
   players:z.array(player).min(2).max(4),turn:seatOrNull,round:z.int(),settings,
-  hand:z.array(offer).max(5),bank:wallet,rows:z.array(z.array(offer.nullable()).length(5)).length(3),
-  left:z.array(int(0,20)).length(3),portraits:z.array(portrait),votes:z.array(seat),steps:z.int(),
+  hand:z.array(offer).max(3),bank:wallet,rows:z.array(z.array(offer.nullable()).length(5)).length(3),
+  left:z.array(int(0,20)).length(3),portraits:z.array(portrait),choice:z.array(z.int()),lastRound:z.boolean(),steps:z.int(),
   events:z.array(obj({seat,round:z.int(),type:z.enum(Object.keys(actions)),name:z.string(),points:z.int(),
     delta:z.array(z.int()).length(6),source:z.string(),next:z.string()})).max(30)
 })
@@ -30,12 +30,12 @@ function setup({seats}){
   return {
     players:seats.map(seat=>({seat,wallet:blank(),score:0,discount:[0,0,0,0,0],stock:[],hand:[],portraits:[]})),
     turn:seats[0],round:1,steps:0,settings:{...config},rows:decks.map(d=>d.splice(-5)),decks,
-    portraits:commissions(),bank:[...new Array(5).fill(2*seats.length+1),6],votes:[],events:[]
+    portraits:commissions(),bank:[...new Array(5).fill([4,5,7][seats.length-2]),5],choice:[],lastRound:false,events:[]
   }
 }
 function project(s,seat){
-  const {turn,round,settings,rows,portraits,bank,votes,steps,events}=s
-  return {turn,round,settings,rows,portraits,bank,votes,steps,events,
+  const {turn,round,settings,rows,portraits,bank,choice,lastRound,steps,events}=s
+  return {turn,round,settings,rows,portraits,bank,choice,lastRound,steps,events,
     hand:s.players.find(p=>p.seat===seat)?.hand??[],left:s.decks.map(d=>d.length),
     players:s.players.map(({hand,...pub})=>({...pub,held:hand.length}))}
 }
@@ -43,48 +43,52 @@ function reduce(s,{seat,action:a}){
   const i=s.players.findIndex(p=>p.seat===seat),p=s.players[i]
   ensure(p,'FORBIDDEN','旁观不可操作')
   ensure(s.turn!==null,'FINISHED','本桌已结算')
-  const end=()=>{s.turn=null;return {scores:s.players.map(p=>p.score)}}
-  const event={type:a.type,seat,round:s.round,points:0,name:'',delta:blank(),source:'',next:''}
-  const log=()=>{s.events.unshift(event);s.events.splice(30)}
-  if(a.type==='vote'){
-    ensure(s.votes.length&&!s.votes.includes(seat),'VOTE','当前无待确认请求')
-    if(a.yes)s.votes.push(seat)
-    else s.votes=[]
-    event.name=a.yes?'同意结算':'继续对局'
-    log()
-    return s.votes.length===s.players.length?end():{}
-  }
   ensure(s.turn===seat,'TURN','请等到你的回合')
-  ensure(!s.votes.length,'VOTE','正在确认结算')
-  if(a.type==='rules'){
-    ensure(!s.steps&&i===0,'STARTED','首步行动后桌规锁定')
-    s.settings=a.settings
-    log()
+  const event={type:a.type,seat,round:s.round,points:0,name:'',delta:blank(),source:'',next:''}
+  function record(e){
+    s.events.unshift(e)
+    if(s.events.length>30)s.events.pop()
+  }
+  function visit(art){
+    const index=s.portraits.findIndex(c=>c.art===art)
+    ensure(index>=0&&s.choice.includes(art),'REQUIREMENTS','请选择一张符合条件的人物牌')
+    const [c]=s.portraits.splice(index,1)
+    p.portraits.push(c)
+    p.score+=c.points
+    s.choice=[]
+    record({...event,type:'claim',name:c.name,source:'',next:'',points:c.points,delta:blank()})
+  }
+  function advance(){
+    s.steps++
+    if(p.score>=config.target)s.lastRound=true
+    const next=(i+1)%s.players.length
+    if(next===0){
+      if(s.lastRound){
+        s.turn=null
+        return {scores:s.players.map(player=>player.score)}
+      }
+      s.round++
+    }
+    s.turn=s.players[next].seat
     return {}
   }
-  if(a.type==='finish'){
-    ensure(s.steps>0,'EMPTY','尚未行动')
-    s.votes=[seat]
-    log()
-    return {}
+  if(a.type==='claim'){
+    visit(a.art)
+    return advance()
   }
+  ensure(!s.choice.length,'CHOICE','请先选择来访人物')
   if(a.type==='collect'){
     const why=validPick(s,p,a.take,a.give)
     ensure(!why,'TOKENS',why)
     event.delta=a.take.map((v,j)=>v-a.give[j])
   }
-  if(a.type==='claim'){
-    const n=s.portraits.findIndex(x=>x.art===a.art)
-    ensure(n>=0&&qualify(p,s.portraits[n]),'REQUIREMENTS','尚未满足此人物牌的减免条件')
-    const person=s.portraits.splice(n,1)[0]
-    p.portraits.push(person)
-    event.points=person.points
-    event.name=person.name
-  }
   const hold=a.type==='reserve'||a.type==='draw'
   if(hold){
     ensure(p.hand.length<s.settings.storage,'FULL','预留区已满')
-    if(reserveGift(s,p))event.delta[5]=1
+    const take=reserveGift(s)?goldToken():blank(),give=a.give??blank()
+    const why=checkReturn(p,take,give)
+    ensure(!why,'TOKENS',why)
+    event.delta=take.map((n,j)=>n-give[j])
   }
   if(a.type==='draw'){
     ensure(s.decks[a.pack].length,'EMPTY','此牌堆已空')
@@ -117,15 +121,10 @@ function reduce(s,{seat,action:a}){
   event.delta.forEach((n,j)=>{s.bank[j]-=n;p.wallet[j]+=n})
   ensure(total(p.wallet)<=s.settings.capacity&&[...s.bank,...p.wallet].every(n=>n>=0),'TOKENS','筹码结余不正确')
   p.score+=event.points
-  log()
-  s.steps++
-  const next=(i+1)%s.players.length
-  if(next===0){
-    if((s.settings.rounds&&s.round>=s.settings.rounds)||!s.rows.flat().some(Boolean)&&!s.players.some(p=>p.hand.length))return end()
-    s.round++
-  }
-  s.turn=s.players[next].seat
-  return {}
+  record(event)
+  s.choice=s.portraits.filter(c=>qualify(p,c)).map(c=>c.art)
+  if(s.choice.length>1)return {}
+  if(s.choice.length)visit(s.choice[0])
+  return advance()
 }
 export default {min:2,max:4,setup,reduce,project,action,view}
-

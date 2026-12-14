@@ -37,7 +37,8 @@ const series=[
 export function catalogue(){
   return series.map((patterns,pack)=>patterns.flatMap(([points,...price],tier)=>
     price.map((_,color)=>{
-      const [art,name]=scenes[pack][tier*5+color]
+      const [art]=scenes[pack][tier*5+color]
+      const name=['Ⅰ','Ⅱ','Ⅲ'][pack]+' · '+String(tier*5+color+1).padStart(2,'0')
       return {id:'m'+pack+tier+color,pack,color,points,price:rotate(price,color),art,name}
     })
   ))

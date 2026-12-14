@@ -6,7 +6,7 @@ export function session(sdk,paint,warn){
   function status(){
     const control=latest&&permits(latest)&&!busy&&!blocked&&!pending&&online
     return {v:latest,busy,online,waiting:!!pending,control,
-      mine:control&&latest.me.seat===latest.data.turn&&!latest.data.votes.length}
+      mine:control&&latest.me.seat===latest.data.turn}
   }
   function render(){paint(status())}
   function accept(v){
@@ -26,7 +26,7 @@ export function session(sdk,paint,warn){
   async function act(action,retry=false){
     if(!latest||!online||busy)return
     if(action){
-      if(!status().control||!status().mine&&action.type!=='vote')return
+      if(!status().mine)return
       pending={action,window:latest.window,id:crypto.randomUUID()}
     }
     const item=pending

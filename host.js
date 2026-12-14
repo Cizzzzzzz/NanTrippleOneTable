@@ -2,12 +2,10 @@
 import {randomUUID} from 'node:crypto'
 import game from './rules.js'
 import {run} from './runtime.js'
-import {total,blank,invoice,qualify,validPick} from './model.js'
-function choose(view,seat){
-  if(view.votes.length)return {type:'vote',yes:true}
+import {total,blank,invoice,availablePicks,returnCount} from './model.js'
+export function choose(view,seat){
+  if(view.choice.length)return {type:'claim',art:view.choice[0]}
   const p=view.players.find(x=>x.seat===seat)
-  const portrait=view.portraits.find(x=>qualify(p,x))
-  if(portrait)return {type:'claim',art:portrait.art}
   const offers=[...view.hand,...view.rows.flat().filter(Boolean)].map(c=>{
     const bill=invoice(p,c)
     return {c,bill,worth:c.points*2-total(bill.short)*5-total(bill.due)*.25}
@@ -15,26 +13,30 @@ function choose(view,seat){
   const ready=offers.find(x=>x.bill.valid)
   if(ready)return {type:'purchase',id:ready.c.id,gold:ready.bill.use}
   const best=offers[0]
-  if(best&&!view.hand.includes(best.c)&&view.settings.reserveGold&&view.bank[5]&&
-    p.held<view.settings.storage&&total(best.bill.short)===1&&total(p.wallet)<view.settings.capacity)
+  if(best&&!view.hand.includes(best.c)&&view.bank[5]&&p.held<view.settings.storage&&
+     total(best.bill.short)===1&&total(p.wallet)<view.settings.capacity)
     return {type:'reserve',id:best.c.id}
-  const take=blank(),give=blank()
-  for(let k=0;k<view.settings.maxPick;k++){
-    const options=view.bank.slice(0,5).map((n,i)=>{
-      const rank=offers.slice(0,6).reduce((score,{bill},j)=>
-        score+(bill.due[i]>p.wallet[i]+take[i]?10/(j+1):0),0)
-      return {i,rank:rank+(n-take[i])*.05}
-    }).filter(({i})=>view.bank[i]>take[i]&&(!take[i]||view.settings.duplicates))
-      .sort((a,b)=>b.rank-a.rank)
-    if(!options.length||total(p.wallet)+total(take)>=view.settings.capacity)break
-    take[options[0].i]++
+  // Evaluate legal picks using only the player's visible costs and balances.
+  const utility=pocket=>offers.slice(0,8).reduce((sum,{bill},j)=>
+    sum+bill.due.reduce((n,need,i)=>n+Math.min(need,pocket[i]),0)/(j+1),pocket[5]*10)
+  const plans=availablePicks(view.bank).map(take=>{
+    const give=blank(),pocket=p.wallet.map((n,i)=>n+take[i])
+    for(let j=returnCount(p,take);j>0;j--){
+      const ranks=pocket.map((n,i)=>n?utility(pocket.map((v,k)=>v-Number(k===i))):-Infinity)
+      const i=ranks.indexOf(Math.max(...ranks))
+      give[i]++
+      pocket[i]--
+    }
+    return {take,give,score:utility(pocket)}
+  }).sort((a,b)=>b.score-a.score)
+  if(!plans.length){
+    const open=offers.find(x=>!view.hand.includes(x.c))
+    if(!open||p.held>=view.settings.storage)throw Error('无可用筹码和可预留牌')
+    const give=blank()
+    if(view.bank[5]&&total(p.wallet)===view.settings.capacity)give[5]=1
+    return {type:'reserve',id:open.c.id,give}
   }
-  if(!total(take)){
-    const excess=p.wallet.map((n,i)=>n-(best?.bill.due[i]??0))
-    const drop=excess.indexOf(Math.max(...excess))
-    give[drop]=Math.min(2,p.wallet[drop])
-  }
-  return validPick(view,p,take,give)?{type:'pass'}:{type:'collect',take,give}
+  return {type:'collect',take:plans[0].take,give:plans[0].give}
 }
 const problem=(code,message)=>({error:{code,message}})
 export function localTable(manifest,n,computer){
@@ -79,8 +81,7 @@ export function localTable(manifest,n,computer){
   }
   function thinking(){
     if(!computer||report.out.scores)return
-    const {votes,turn}=report.views[0]
-    if(votes.length)return seats.slice(1).find(s=>!votes.includes(s))
+    const {turn}=report.views[0]
     if(turn!==seats[0])return turn
   }
   function advance(){

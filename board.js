@@ -1,6 +1,6 @@
 import {asset,hasAsset} from './sdk/resources.js'
 import mapping from './media/mapping.json' with {type:'json'}
-import {identity,shops,titles,invoice,total,qualify,validPick} from './model.js'
+import {identity,shops,titles,invoice,total,qualify,pickProblem,returnCount} from './model.js'
 export const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export const packed=hasAsset('boot/wood.webp')
 if(packed)document.body.dataset.gallery='resources'
@@ -56,7 +56,7 @@ export function deck(k,n,large=false){
 }
 function gallery(d,p,k){
   return `<div class="shelf">
-    <div class="bar market-bar"><h2>${ico('landmark')}商贸牌</h2>
+    <div class="bar market-bar"><h2>${ico('landmark')}发展牌</h2>
     <div class="tabs">${shops.map((name,i)=>{
       const count=p?d.rows[i].filter(c=>c&&invoice(p,c).valid).length:0
       return `<button data-op="tab:${i}" aria-pressed="${i===k}">${name}${count?'<em title="可购买">'+count+'</em>':''}</button>`
@@ -67,7 +67,7 @@ function gallery(d,p,k){
 }
 function portraits(d,p){
   return `<section class="patrons"><h2>${ico('crown')}人物牌</h2><div class="people-cards">
-  ${d.portraits.map(c=>`<button class="person ${p&&qualify(p,c)?'lit':''}" data-op="portrait:${c.art}">
+  ${d.portraits.map(c=>`<button class="person ${p&&d.turn===p.seat&&qualify(p,c)?'lit':''}" data-op="portrait:${c.art}">
     <span class="canvas">${local?art(c.art):ico('crown')}</span><span class="patron-info">
       <span class="patron-label"><span>${c.name}</span><em>${ico('crown')}${c.points}</em></span>
       <span class="need">${amount(c.need)}</span></span></button>`).join('')||'<small>已全部领取</small>'}</div></section>`
@@ -76,12 +76,12 @@ function bank(d,p,mine,take){
   return `<section class="bank"><div class="bar"><h2>${ico('gem')}筹码池</h2><span class="divider"></span><small>${p?'持有 <strong>'+total(p.wallet)+'</strong> / '+d.settings.capacity:'公共库存'}</small></div>
     <div class="trays">${d.bank.map((n,i)=>{
       const count=n-take[i]
-      return `<button class="token c${i} ${take[i]?'picked':''} ${count?'':'empty'}" data-op="token:${i}" aria-pressed="${!!take[i]}" aria-label="${titles[i]}，剩余 ${count} 枚" ${off(i!==5&&(!mine||!n))}>
+      return `<button class="token c${i} ${take[i]?'picked':''} ${count?'':'empty'}" data-op="token:${i}" aria-pressed="${!!take[i]}" aria-label="${titles[i]}${i===5?'，预留一张牌时获得':''}，剩余 ${count} 枚" ${off(i!==5&&(!mine||!n||count===0))}>
         <span class="stack height-${Math.min(3,Math.max(0,count))}">
           <span class="piece">${i<5?image('pieces/chip'+chips[i]+'.png','base'):''}${gem(i)}</span>
           <b>${count}</b>${take[i]?'<i>+'+take[i]+'</i>':''}
         </span>
-        <span class="token-label">${titles[i]}${i===5?ico('lock-keyhole'):''}</span></button>`
+        <span class="token-label">${titles[i]}${i===5?' · 预留':''}</span></button>`
     }).join('')}</div>
   </section>`
 }
@@ -119,35 +119,32 @@ function toolbar(s,o){
     label=!online?'连接中断':busy?'正在同步…':'等待回执'
     hint=!online?'网络恢复后自动同步':'请勿重复操作'
     if(online&&!busy)buttons='<button data-op="retry" class="main">查询并重试</button>'
-  }else if(d.votes.length){
-    label='结算表决 · '+d.votes.length+'/'+d.players.length
-    hint='全员同意后计分'
-    if(control&&!d.votes.includes(v.me.seat))buttons='<button data-op="no">继续对局</button><button class="main" data-op="yes">同意结算</button>'
+  }else if(mine&&d.choice.length){
+    label='选择来访人物'
+    hint='本回合只可选一位'
+    buttons='<button class="main" data-op="choose">选择人物</button>'
   }else if(!mine){
     label=!p?'旁观中':!control?'只读模式':'等待行动'
     hint=nameOf(v,d.turn)+' 的回合'
     buttons='<button data-op="sync">'+ico('refresh-cw')+' 同步</button>'
-  }else if(total(o.take)+total(o.give)){
-    const why=validPick(d,p,o.take,o.give)
-    label='拿取 '+total(o.take)+' / '+d.settings.maxPick
+  }else if(total(o.take)){
+    const why=pickProblem(d,o.take)
+    const excess=returnCount(p,o.take)
+    label=why?'继续选择':o.take.includes(2)?'同色两枚':'不同颜色'
     hint=o.take.map((n,i)=>n?`<button class="minus" data-op="remove:${i}" aria-label="撤销${titles[i]}">${gem(i)}${n} ×</button>`:'').join('')
-    if(total(o.give)){
-      if(!total(o.take))label='退回 '+total(o.give)+' 枚'
-      hint+=o.give.map((n,i)=>n?`<button class="minus give" data-op="undoGive:${i}" aria-label="撤销退回${titles[i]}">−${gem(i)}${n} ×</button>`:'').join('')
-    }
-    buttons=`<button data-op="clear">取消</button><button data-op="trade" class="${why?'main':''}">${why||'退回'}</button><button data-op="take" class="main" ${off(why)}>确认${total(o.give)?'提交':'拿取'}</button>`
+    buttons=`<button data-op="clear">取消</button><button data-op="take" class="main" ${off(why)}>${why?'选择中':excess?'退回 '+excess+' 枚':'确认拿取'}</button>`
   }else{
     label='你的回合'
-    hint='点选或拖动筹码与牌'
-    buttons='<button data-op="more">更多</button><button class="main" data-op="trade">'+ico('hand-coins')+'拿取筹码</button>'
+    hint='三色各一枚 · 同色两枚需库存 ≥ 4'
+    buttons='<button class="main" data-op="trade">'+ico('hand-coins')+'拿取筹码</button>'
   }
   return `<section class="toolbar"><div class="context"><strong>${label}</strong><div>${hint}</div></div><div class="actions">${buttons}</div></section>`
 }
 export function draw(s,o){
   const {v}=s,d=v.data,p=my(v)
   return `<header><div class="shell">
-    <div class="brand"><span class="sigil">${ico('gem')}</span><h1>宝石牌桌<small>GEM MERCHANTS</small></h1></div>
-    <div class="round">第 <b>${pad(d.round)}</b> 轮 ${d.settings.rounds?'<small>/ '+d.settings.rounds+'</small>':''} <span></span><strong>${v.status==='active'?(s.mine?'轮到你':nameOf(v,d.turn)+' 行动'):'已结束'}</strong></div>
+    <div class="brand"><span class="sigil">${ico('gem')}</span><h1>宝石牌桌<small>GEM ATELIERS</small></h1></div>
+    <div class="round">第 <b>${pad(d.round)}</b> 轮 ${d.lastRound?'<small>最后一轮</small>':''} <span></span><strong>${v.status==='active'?(s.mine?'轮到你':nameOf(v,d.turn)+' 行动'):'已结束'}</strong></div>
     <nav>${local?`<button title="${o.sound?'关闭声音':'开启声音'}" data-op="sound">${ico(o.sound?'volume-2':'volume-x')}</button>`:''}
       <button title="行动记录" data-op="history">${ico('history')}<span>记录</span></button>
       <button title="桌规与说明" data-op="rules">${ico('book-open')}<span>桌规</span></button>
@@ -155,7 +152,7 @@ export function draw(s,o){
     </nav></div></header>
   <main class="shell count-${d.players.length} ${s.mine?'my-turn':''}">
     <div class="felt">${[4,5,6,7].map(i=>image('pieces/'+i+'.png','corner k'+i)).join('')}
-    ${portraits(d,p)}${gallery(d,p,o.pack)}${bank(d,p,s.mine,o.take)}
+    ${portraits(d,p)}${gallery(d,p,o.pack)}${bank(d,p,s.mine&&!d.choice.length,o.take)}
     </div>
     <aside><div class="bar"><h2>${ico('users')}玩家 <small>${d.players.length}</small></h2>${p?'<span>声望 '+ico('crown')+'</span>':'<button data-op="observer">'+ico('eye')+' 旁观身份</button>'}</div>
       <div class="roster">${d.players.map(a=>player(v,a)).join('')}</div>

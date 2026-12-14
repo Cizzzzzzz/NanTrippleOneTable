@@ -11,13 +11,7 @@ function shuffle(xs){
 }
 
 export function packs(){
-  return catalogue().map(cards=>{
-    shuffle(cards)
-    // Keep an entry-level offer at the end of the opening display.
-    const [first]=cards.splice(cards.findIndex(c=>c.points===1),1)
-    cards.push(first)
-    return cards
-  })
+  return catalogue().map(shuffle)
 }
 export function commissions(){
   return shuffle([...portraits]).slice(0,3).map(([art,name],i)=>({

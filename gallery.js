@@ -14,7 +14,7 @@ const count=(n,max)=>pad(n)+' / '+pad(max)
 const source=c=>c.art<900000?'大都会艺术博物馆 · 开放馆藏':'宝石牌桌 · 数字油画'
 function show(){
   $('nav').innerHTML=groups.map((t,k)=>'<button data-tab="'+k+'" aria-pressed="'+(tab===k)+'">'+t+' <small>'+pad(cards[k].length)+'</small></button>').join('')
-  $('#filters').innerHTML=tab===3?'<span>达到人物要求后，领取可得 2 声望</span>':
+  $('#filters').innerHTML=tab===3?'<span>达到人物要求后，来访可得 2 声望</span>':
     '<button data-color="-1" aria-pressed="'+(color===-1)+'">全部</button>'+
     titles.slice(0,5).map((t,k)=>'<button data-color="'+k+'" aria-label="减免'+t+'" aria-pressed="'+(color===k)+'">'+gem(k)+'<span>'+t+'</span></button>').join('')
   visible=cards[tab].filter(c=>color===-1||c.color===color)

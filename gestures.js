@@ -4,7 +4,7 @@ import {titles} from './model.js'
 // Drags change a draft or open a confirmation. They never send a game command.
 export function tabletop(root,options){
   let held,ignoreClick=false
-  const selector='.token:not(.c5),.market .deck,.market .painting,.self .balance,.minus:not(.give)'
+  const selector='.token:not(.c5),.market .deck,.market .painting,.minus'
   function stop(){
     const g=held
     if(!g)return
@@ -22,7 +22,7 @@ export function tabletop(root,options){
     ignoreClick=false
     if(held){stop();return}
     const s=options.state()
-    if(e.button!==0||!e.isPrimary||!s?.mine||document.querySelector('dialog[open]'))return
+    if(e.button!==0||!e.isPrimary||!s?.mine||s.v.data.choice.length||document.querySelector('dialog[open]'))return
     const source=e.target.closest(selector)
     if(!source||!root.contains(source)||source.disabled)return
     const key=source.dataset.op||'balance:'+source.dataset.bal

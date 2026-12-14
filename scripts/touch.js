@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 const browser=await chromium.launch({channel:'chrome',headless:true})
 const folder='output/playwright'
 mkdirSync(folder,{recursive:true})
-const url='http://127.0.0.1:'+Number(process.env.PORT||36633)+'/'
+const url='http://127.0.0.1:'+Number(process.env.PORT||36636)+'/'
 const checks=[],failures=[]
 const record=s=>{console.log(s);checks.push(s)}
 const frame=p=>p.frameLocator('iframe')
@@ -57,19 +57,15 @@ async function check(touch){
     await drag('.minus','.bank')
     assert.equal(await op(p,'token:1').getAttribute('aria-pressed'),'false')
     await drag(chip,'.player.self')
+    assert.ok(await op(p,'take').isDisabled())
+    await op(p,'token:0').click();await op(p,'token:2').click()
     await op(p,'take').click()
     await frame(p).locator('.toolbar strong').filter({hasText:'等待行动'}).waitFor()
     await ready(p)
     assert.match(await query(p,'.self .balance.c1').innerText(),/1/)
-    await drag('.self .balance.c1','.bank')
-    await op(p,'undoGive:1').click()
-    await ready(p)
-    assert.match(await query(p,'.self .balance.c1').innerText(),/1/)
-    await drag('.self .balance.c1','.bank')
-    await op(p,'take').click()
-    await frame(p).locator('.toolbar strong').filter({hasText:'等待行动'}).waitFor()
-    await ready(p)
-    assert.match(await query(p,'.self .balance.c1').innerText(),/^0/)
+    await op(p,'token:5').click()
+    assert.match(await query(p,'dialog').innerText(),/黄金可以代替|黄金可以替代/)
+    await op(p,'close').click()
     await drag('.market .painting .bonus','.hand')
     await query(p,'dialog [data-op^="reserve:"]').waitFor()
     await op(p,'close').click()
@@ -93,7 +89,7 @@ async function check(touch){
     if(touch)await capture(p,'turnover')
     await query(p,'.reveal').evaluate(el=>el.getAnimations({subtree:true}).forEach(a=>a.play()))
     await query(p,'.reveal').waitFor({state:'detached'})
-    record((touch?'Touch':'Mouse')+' verified drop outside, undo, collect, return, cancel reserve, private flip')
+    record((touch?'Touch':'Mouse')+' verified drop outside, undo, collect, gold information, cancel reserve, private flip')
   }catch(e){await capture(p,touch?'touch-failure':'mouse-failure');throw e}
   finally{await ctx.close()}
 }

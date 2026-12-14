@@ -4,7 +4,7 @@ import {connect} from './sdk/client.js'
 import {session} from './ui.js'
 import {draw,describe,my,local,resourceURL} from './board.js'
 import {panel} from './panels.js'
-import {blank,total,invoice,position,validPick,titles,shops} from './model.js'
+import {blank,total,invoice,position,pickProblem,returnCount,reserveGift,goldToken} from './model.js'
 
 const $=q=>document.querySelector(q)
 const root=$('#table'),dialog=$('dialog'),toast=$('output')
@@ -36,7 +36,7 @@ function sound(key){
 }
 function clear(){o.take=blank();o.give=blank()}
 function close(){
-  o.panel='';o.gold=undefined;lastSheet=''
+  o.panel='';o.gold=undefined;o.pending=null;o.give=blank();lastSheet=''
   if(dialog.open)dialog.close()
   dialog.replaceChildren()
 }
@@ -72,7 +72,9 @@ function flight(node,from,to,delay=0){
 }
 function updateEffects(prev,v){
   if(!prev||prev.matchId!==v.matchId||prev.me.id!==v.me.id||prev.me.seat!==v.me.seat||prev.window+1!==v.window)return ()=>{}
-  const e=v.data.events[0]
+  const [recent,prior]=v.data.events
+  const auto=recent?.type==='claim'&&!prev.data.choice.length
+  const e=auto?prior:recent
   if(!e)return ()=>{}
   const source=e.type==='draw'?$('#table [data-op="deck:'+e.source.at(-1)+'"]'):
     e.source?$('#table [data-card="'+e.source+'"]'):null
@@ -105,8 +107,8 @@ function updateEffects(prev,v){
       const paid=describe(e.delta.map(x=>Math.min(0,x))),got=describe(e.delta.map(x=>Math.max(0,x)))
       const text={purchase:'购入 '+e.name+' · +'+e.points+' 声望'+(paid?' · 支付 '+paid:''),
         claim:'领取 '+e.name+' · +'+e.points+' 声望',reserve:'已预留 '+e.name,draw:'暗抽 '+v.data.hand.at(-1)?.name,
-        collect:[got?'获得 '+got:'',paid?'退回 '+paid:''].filter(Boolean).join(' · '),rules:'桌规已同步'}
-      if(text[e.type])message(text[e.type])
+        collect:[got?'获得 '+got:'',paid?'退回 '+paid:''].filter(Boolean).join(' · ')}
+      if(text[e.type])message(text[e.type]+(reserve&&got?' · 获得 '+got:'')+(auto?' · '+recent.name+' 来访 +'+recent.points:''))
     }
   }
 }
@@ -123,7 +125,7 @@ function render(next){
       toast.textContent=''
     }
     clear()
-    if(changed&&o.panel!=='history'&&o.panel!=='rules'||!next.mine&&['trade','options','more'].includes(o.panel))close()
+    if(changed&&o.panel!=='history'&&o.panel!=='rules'||!next.mine&&['trade','give','choose'].includes(o.panel))close()
   }
   const key=JSON.stringify([next,o.pack,o.take,o.give,o.sound])
   if(key!==stamp){
@@ -136,6 +138,7 @@ function render(next){
     animate()
   }
   if(changed&&v.status!=='active')show('result')
+  else if(next.mine&&v.data.choice.length&&(!prev?.data.choice.length||!prev||!dialog.open&&changed))show('choose')
   else if(o.panel)show(o.panel)
 }
 const sdk=connect({host,onView:v=>app.accept(v),onStatus:value=>app.change(value)})
@@ -162,20 +165,23 @@ addEventListener('keydown',e=>{
 })
 function send(action){close();app.act(action)}
 function adjust(i,n){
-  if(n>0){
-    if(o.give[i])o.give[i]--
-    else{
-      const take=[...o.take];take[i]++
-      const d=state.v.data
-      const error=validPick(d,my(state.v),take,o.give)
-      if(error&&!error.startsWith('请从手中'))return message(error)
-      o.take=take
-    }
-  }else if(o.take[i])o.take[i]--
-  else if(o.give[i]<my(state.v).wallet[i])o.give[i]++
-  else return message('没有更多可退回的'+titles[i])
+  if(!state.mine||state.v.data.choice.length)return
+  const take=[...o.take]
+  take[i]+=n
+  if(take[i]<0)return message('只有超出十枚时才需要退筹')
+  const why=pickProblem(state.v.data,take,true)
+  if(why&&n>0)return message(why)
+  o.take=take
   sound('chipsCollide2')
   render(state)
+}
+function acquire(action,take){
+  if(returnCount(my(state.v),take)){
+    o.pending={action,take}
+    o.give=blank()
+    return show('give')
+  }
+  send({...action,give:blank()})
 }
 document.addEventListener('click',e=>{
   const btn=e.target.closest('button[data-op]')
@@ -196,25 +202,24 @@ document.addEventListener('click',e=>{
       }
       return
     }
-    case 'yes':case 'no':return send({type:'vote',yes:op==='yes'})
+    case 'choose':return show('choose')
     case 'card':case 'deck':case 'portrait':sound('cardSlide3');return show(key)
-    case 'history':case 'rules':case 'options':case 'profile':case 'more':
+    case 'history':case 'rules':case 'profile':
     case 'observer':case 'overview':case 'trade':case 'how':case 'result':return show(key)
   }
-  if(op==='token'&&+arg===5)return message(d.settings.reserveGold?'黄金通过预留获得，可代替任一颜色支付':'本桌已关闭预留赠金')
+  if(op==='token'&&+arg===5)return show('gold')
   if(!mine)return
+  if(d.choice.length&&op!=='claim')return show('choose')
   switch(op){
-    case 'save':{
-      const settings={}
-      for(const el of dialog.querySelectorAll('[name]'))settings[el.name]=el.type==='checkbox'?el.checked:+el.value
-      return send({type:'rules',settings})
-    }
-    case 'token':case 'inc':case 'undoGive':return adjust(+arg,1)
+    case 'token':case 'inc':return adjust(+arg,1)
     case 'dec':case 'remove':return adjust(+arg,-1)
     case 'clear':clear();close();return render(state)
-    case 'take':return send({type:'collect',take:o.take,give:o.give})
-    case 'reserve':return send({type:op,id:arg})
-    case 'draw':return send({type:op,pack:+arg})
+    case 'take':return acquire({type:'collect',take:o.take},o.take)
+    case 'reserve':case 'draw':return acquire(op==='reserve'?{type:op,id:arg}:{type:op,pack:+arg},reserveGift(d)?goldToken():blank())
+    case 'keep':case 'give':
+      o.give[+arg]+=op==='give'?1:-1
+      return show('give')
+    case 'commit':return send({...o.pending.action,give:o.give})
     case 'claim':return send({type:op,art:+arg})
     case 'less':case 'moreGold':case 'pay':{
       const place=position(d,d.hand,o.panel.split(':')[1])
@@ -224,6 +229,5 @@ document.addEventListener('click',e=>{
       o.gold=[...use];o.gold[+arg]+=op==='less'?-1:1
       return show(o.panel)
     }
-    case 'finish':case 'pass':return send({type:op})
   }
 })
