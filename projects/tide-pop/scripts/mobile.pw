@@ -1,0 +1,47 @@
+async page=>{
+  const browser=page.context().browser()
+  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+  const phone=await ctx.newPage()
+  const errors=[]
+  phone.on('pageerror',e=>errors.push(e.message))
+  try{
+    const f=phone.frameLocator('iframe')
+    await phone.goto('http://127.0.0.1:24390/')
+    const shot=async name=>phone.screenshot({path:'output/playwright/'+name+'.png'})
+    const start=f.getByRole('button',{name:'开始对战'})
+    await start.waitFor()
+    await f.getByRole('button',{name:/海盐小鲨/}).tap()
+    await f.getByText('座位 1　·　头像编号 0').waitFor({timeout:2000})
+    await f.getByRole('button',{name:'关闭',exact:true}).tap()
+    await shot('phone')
+    await start.tap()
+    const key=name=>f.getByRole('button',{name,exact:true})
+    await key('放水弹').waitFor()
+    await phone.waitForTimeout(2900)
+    await key('右').tap()
+    await phone.waitForTimeout(370)
+    await key('放水弹').tap()
+    await phone.waitForTimeout(230)
+    await shot('phone-play')
+    await key('左').tap()
+    await phone.waitForTimeout(290)
+    await key('下').tap()
+    await phone.waitForTimeout(2460)
+    await f.getByRole('button',{name:/海盐小鲨.*剩余 3/}).waitFor({timeout:1300})
+    await key('上').tap()
+    await phone.waitForTimeout(300)
+    for(let i=0;i<3;i++){await key('右').tap();await phone.waitForTimeout(300)}
+    await f.getByRole('button',{name:'弹量 2'}).waitFor({timeout:3000})
+    for(const [width,height] of [[320,568],[844,390],[800,360],[375,667],[412,915],[1024,768]]){
+      await phone.setViewportSize({width,height})
+      await phone.waitForTimeout(150)
+      await shot('touch-'+width)
+      for(const name of ['放水弹','下','右']){
+        const b=await key(name).boundingBox()
+        if(!b||b.x<0||b.x+b.width>width||b.y+b.height>height)errors.push([width,name,b])
+      }
+    }
+    if(errors.length)throw Error(JSON.stringify(errors))
+    return 'PASS avatar zero, touch move, drop, dodge, pickup and layouts'
+  }finally{await ctx.close()}
+}

@@ -1,0 +1,68 @@
+async page=>{
+  // A disposable, in-browser SDK v1 host. No account API or platform files.
+  const base='http://127.0.0.1:24390'
+  const p=await page.context().newPage()
+  const errors=[]
+  p.on('pageerror',e=>errors.push(e.message))
+  try{
+    await p.route(base+'/config.js',r=>r.fulfill({contentType:'text/javascript',body:'export default "'+base+'"'}))
+    await p.route(base+'/contract-check',r=>r.fulfill({contentType:'text/html',body:'<html><body><iframe style="width:100%;height:96vh" src="/index.html"></iframe></body></html>'}))
+    await p.addInitScript(()=>{
+      if(window!==top||location.pathname!=='/contract-check')return
+      const players=[{seat:2,id:'game-stable-22',name:'盐汽水',avatar:7},{seat:4,id:'game-stable-40',name:'岛民零号',avatar:0}]
+      const view={gameId:'tide-pop',version:'1.0.0',matchId:'fixture',roomId:'fixture-room',window:5,canAct:true,
+        status:'active',players,me:{...players[1]},results:[],data:{phase:'running',tick:12,map:'.'.repeat(165),items:[],bombs:[],waves:[],history:[],events:[],
+        actors:players.map((u,i)=>({seat:u.seat,skin:i,hp:i+1,range:2,capacity:i+1,speed:1,shield:false,invulnerable:0,face:3,hits:0,points:0,pos:i*164}))}}
+      let port
+      const calls=[]
+      window.fixture={calls,change(patch){Object.assign(view,patch);port.postMessage({type:'view',view})}}
+      addEventListener('message',e=>{
+        if(e.origin!==location.origin||e.data?.type!=='nan.ready'||port)return
+        const channel=new MessageChannel()
+        port=channel.port1
+        port.onmessage=({data:{method,id,body}})=>{
+          calls.push({method,body})
+          if(method==='act'&&body.action.drop){
+            port.postMessage({type:'reply',id,error:{code:'TIMEOUT',message:'模拟确认丢失'}})
+            return
+          }
+          const result=method==='view'?view:method==='back'?{ok:true}:{commandId:body.commandId,window:view.window,finished:false}
+          port.postMessage({type:'reply',id,result})
+        }
+        e.source.postMessage({type:'nan.connect',sdk:1},location.origin,[channel.port2])
+        port.postMessage({type:'view',view})
+      })
+    })
+    await p.goto(base+'/contract-check')
+    const game=p.frameLocator('iframe')
+    const click=name=>game.getByRole('button',{name,exact:true}).click({timeout:3000})
+    const wait=text=>game.getByText(text,{exact:true}).waitFor({timeout:2500})
+    await wait('岛民零号 · 我')
+    await wait('ID game-stable-22')
+    if(await game.getByRole('button',{name:'邀请好友'}).isVisible())throw Error('preview UI leaked')
+    await game.getByRole('button',{name:/岛民零号.*剩余 2/}).click({timeout:3000})
+    await wait('局内 ID　game-stable-40')
+    await wait('座位 4　·　头像编号 0')
+    await p.screenshot({path:'output/playwright/sdk-fixture.png'})
+    await click('关闭')
+    await p.keyboard.press('Space')
+    await p.waitForTimeout(380)
+    const calls=await p.evaluate(()=>window.fixture.calls)
+    const drop=calls.filter(c=>c.body?.action?.drop),receipt=calls.find(c=>c.method==='receipt')
+    if(drop.length!==1||drop[0].body.window!==5||drop[0].body.commandId!==receipt?.body.commandId)throw Error('receipt '+JSON.stringify(calls))
+    await p.evaluate(()=>window.fixture.change({canAct:false}))
+    await wait('此窗口没有控制权')
+    const count=await p.evaluate(()=>window.fixture.calls.length)
+    await p.keyboard.press('Space')
+    await p.evaluate(()=>window.fixture.change({me:{seat:null,id:'observer',avatar:0,name:'旁观'},canAct:false}))
+    await wait('正在旁观')
+    await p.keyboard.press('Space')
+    await p.waitForTimeout(740)
+    if(count!==await p.evaluate(()=>window.fixture.calls.length))throw Error('unexpected calls without control')
+    await click('退出对局')
+    await click('确认离开')
+    await p.waitForFunction(()=>window.fixture.calls.some(c=>c.method==='back'),null,{timeout:2000})
+    if(errors.length)throw Error(JSON.stringify(errors))
+    return 'PASS emulated SDK seats 2 and 4, avatar 0, per-game ID, lost ack, lost control, spectator, back'
+  }finally{await p.close()}
+}

@@ -1,0 +1,35 @@
+async page=>{
+  const game=page.frameLocator('iframe')
+  await page.goto('http://127.0.0.1:24390/')
+  await game.getByRole('button',{name:'开始对战'}).click()
+  await game.getByText('GO!',{exact:true}).waitFor({timeout:5000})
+  const board=game.locator('#board')
+  // Sample the actual player sprite on the canvas, not the discrete grid state.
+  await board.evaluate(canvas=>{
+    const g=canvas.getContext('2d')
+    const original=g.drawImage
+    canvas.samples=[]
+    g.drawImage=function(image,x,y,...args){
+      if(image.width===32 && image.height===36 && x<104 && y<100)canvas.samples.push([x,y])
+      return original.call(this,image,x,y,...args)
+    }
+    canvas.restore=()=>{g.drawImage=original}
+  })
+  await page.keyboard.down('ArrowRight')
+  await page.waitForTimeout(370)
+  await page.keyboard.up('ArrowRight')
+  await page.keyboard.down('ArrowDown')
+  await page.waitForTimeout(580)
+  await page.keyboard.up('ArrowDown')
+  await page.waitForTimeout(490)
+  const samples=await board.evaluate(c=>{c.restore();return c.samples})
+  const h=new Set(),v=new Set()
+  let prev=[19,13]
+  for(const [x,y] of samples){
+    if(x<prev[0]||y<prev[1]||(x!==83 && y!==13))throw Error('Unexpected displacement '+JSON.stringify([prev,[x,y]]))
+    h.add(x);v.add(y)
+    prev=[x,y]
+  }
+  if(h.size<10||v.size<10||!samples.slice(-5).every(([x,y])=>x===83&&y===77))throw Error(JSON.stringify(samples))
+  return {frames:samples.length,horizontalPositions:h.size,verticalPositions:v.size,stop:prev}
+}

@@ -1,0 +1,356 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import driver from './rules.js'
+import {run} from './runtime.js'
+import {next,W,H,FUSE,LIMIT,footprint,upgrades} from './gameplay.js'
+import {create,begin,control,tick,advance,scores} from './simulation.js'
+import {Room} from './room.js'
+import {user,avatarSkin} from './identity.js'
+test('玩家按席位匹配，头像零值及完整 ID 保留，同一头像换座不变',()=>{
+  const players=[{seat:2,id:'s2',avatar:6},{seat:4,id:'s4',avatar:0}]
+  const view={players,me:{seat:null,avatar:1}}
+  assert.equal(user(view,{seat:4}).id,'s4')
+  assert.equal(user(view,{seat:4}).avatar,0)
+  view.me={seat:2,id:'game-22',avatar:0}
+  assert.equal(user(view,{seat:2}).id,'game-22')
+  assert.equal(avatarSkin(user(view,{seat:2}).avatar),avatarSkin(user(view,{seat:4}).avatar))
+})
+const match=()=>{
+  const s=create([1,4],23)
+  s.actors=s.actors.slice(0,2)
+  begin(s,Date.now())
+  s.tick=0
+  return s
+}
+function steps(s,n){for(let i=0;i<n;i++)tick(s)}
+test('实际席位与观众投影，不泄露掉落、时钟、随机数或后续意图',()=>{
+  const seats=[2,4,8,12]
+  const data=run(driver,{op:'setup',seats})
+  assert.deepEqual(data.views[0].actors.map(p=>p.seat),seats)
+  assert.equal(data.views.length,5)
+  assert.ok(Object.keys(data.state.hidden).length)
+  for(const view of data.views){
+    assert.deepEqual(view,data.views[0])
+    for(const k of ['hidden','clock','seed'])assert.ok(!(k in view))
+    for(const p of view.actors)assert.ok(!('direction' in p || 'botAt' in p))
+  }
+  assert.deepEqual(run(driver,{op:'project',seats,state:JSON.parse(JSON.stringify(data.state))}).views,data.views)
+})
+test('拒绝人数、席位、未知动作及客户端时间和坐标',()=>{
+  for(const seats of [[],[2,2],[1,2,3,4,5],[0],[4,1]])assert.throws(()=>driver.setup({seats}))
+  for(const action of [{type:'input',dir:9,drop:true},{type:'input',dir:2,drop:true,pos:8},{type:'pulse',clock:123},{type:'reset'}])
+    assert.equal(driver.action.safeParse(action).success,false)
+})
+test('仅首位玩家可开局，单人有电脑，真人可以选择纯双人',()=>{
+  const seats=[2,4],state=driver.setup({seats})
+  const act=seat=>run(driver,{op:'act',seats,state,seat,action:{type:'start',fill:false}})
+  for(const seat of [4,null,1,-3])assert.ok(act(seat).error)
+  const res=act(2)
+  assert.equal(res.state.actors.length,2)
+  assert.equal(res.state.phase,'running')
+  assert.equal(state.phase,'waiting')
+  assert.equal(driver.setup({seats:[3]}).actors.length,4)
+})
+test('边缘无环绕，硬墙阻断，箱子只挡住当次水浪',()=>{
+  assert.equal(next(14,2),-1)
+  assert.equal(next(15,4),-1)
+  assert.equal(next(W*H-1,3),-1)
+  assert.equal(next(0,1),-1)
+  const s=match()
+  assert.deepEqual(footprint(s.map,1,6).sort((a,b)=>a-b),[0,1,2,3])
+  assert.ok(s.items.every(i=>s.map[i.pos]==='.'))
+})
+test('短按只走一格，连续输入受移速限制，失联自动停止',()=>{
+  const s=match(),p=s.actors[0]
+  control(s,p,2,false);control(s,p,0,false);steps(s,6)
+  assert.equal(p.pos,1)
+  control(s,p,2,false);tick(s)
+  assert.equal(p.pos,2)
+  control(s,p,3,false);tick(s)
+  assert.equal(p.pos,2)
+  steps(s,26)
+  const pos=p.pos
+  steps(s,10)
+  assert.equal(p.pos,pos)
+})
+test('放下水弹可以走出，无法穿过，消耗弹量，到期恢复',()=>{
+  const s=match(),p=s.actors[0]
+  control(s,p,2,true);tick(s)
+  assert.equal(p.pos,1)
+  control(s,p,4,true);steps(s,6)
+  assert.equal(s.bombs.length,1)
+  assert.equal(p.pos,1)
+  steps(s,FUSE-8)
+  assert.equal(p.hp,3)
+  tick(s)
+  assert.equal(p.hp,2)
+  assert.equal(s.bombs.length,0)
+  steps(s,10)
+  assert.equal(p.hp,2)
+  control(s,p,0,true)
+  assert.equal(s.bombs.length,1)
+})
+test('连锁爆开、遮挡、固定掉落和积分，每处障碍只结算一次',()=>{
+  const s=match()
+  s.bombs=[{pos:0,due:1,seat:1,range:2},{pos:2,due:40,seat:4,range:4}]
+  tick(s)
+  assert.equal(s.bombs.length,0)
+  assert.equal(s.events.filter(e=>e.type==='burst').length,2)
+  assert.equal(s.map[3],'.')
+  assert.equal(s.items.filter(i=>i.pos===3&&i.kind==='capacity').length,1)
+  assert.ok(!s.waves.some(w=>w.pos===4))
+  assert.deepEqual(s.events.filter(e=>e.type==='break').map(e=>e.pos),[3,47])
+  assert.equal(s.actors[1].hits,1)
+  assert.equal(s.actors[1].points,2*10+100)
+})
+test('四种道具进格拾取，护盾一次抵挡，水浪不会逐帧扣血',()=>{
+  for(const kind of upgrades){
+    const s=match(),p=s.actors[0],old=p[kind]
+    s.items.push({kind,pos:1})
+    control(s,p,2,false);tick(s);control(s,p,0,false)
+    assert.equal(p[kind],kind==='shield'?true:old+1)
+    assert.equal(p.points,20)
+    s.bombs.push({due:2,pos:0,range:2,seat:4})
+    steps(s,15)
+    assert.equal(p.shield,false)
+    assert.equal(p.hp,kind==='shield'?3:2)
+    assert.equal(s.actors[1].hits,kind==='shield'?0:1)
+  }
+})
+test('三分钟与淘汰结算，已结束局不能继续操作',()=>{
+  const s=match()
+  s.tick=LIMIT-1
+  s.actors[0].points=40
+  tick(s)
+  assert.equal(s.phase,'over')
+  assert.deepEqual(scores(s),[30040,30000])
+  assert.throws(()=>driver.reduce(s,{seat:1,action:{type:'pulse'}}))
+  const end=match()
+  end.actors[0].hp=1
+  end.bombs.push({due:1,pos:0,range:2,seat:4})
+  tick(end)
+  assert.equal(end.phase,'over')
+  assert.deepEqual(scores(end),[0,30250])
+})
+test('服务端计时，同一时间不重复推进，长时间断线限制追帧',()=>{
+  const s=match(),now=s.clock
+  advance(s,now+251)
+  advance(s,now+251)
+  assert.equal(s.tick,5)
+  advance(s,now+999999)
+  assert.equal(s.tick,35)
+})
+test('房间邀请、满员旁观、回执去重、旧窗口与控制权交接',()=>{
+  const r=new Room('demo',{}),key=randomUUID()
+  const clients=[r.join({},key),...Array.from({length:4},()=>r.join({},randomUUID()))]
+  const [first,,,,spec]=clients
+  assert.equal(r.view(spec).me.seat,null)
+  assert.equal(r.view(first).me.avatar,0)
+  assert.equal(r.view(first).players.length,4)
+  const start={action:{type:'start',fill:false},window:r.window,commandId:randomUUID()}
+  assert.equal(r.call(spec,'act',start).error.code,'SEAT')
+  const ack=r.call(first,'act',start)
+  assert.ok(ack.result)
+  assert.deepEqual(r.call(first,'act',start),ack)
+  assert.deepEqual(r.call(first,'receipt',start),ack)
+  assert.equal(r.call(first,'act',{...start,commandId:randomUUID()}).error.code,'STALE_WINDOW')
+  const second=r.join({},key)
+  assert.equal(r.view(first).canAct,false)
+  assert.equal(r.call(first,'act',start).error.code,'CONTROL_LOST')
+  r.leave(first)
+  assert.deepEqual(r.call(second,'receipt',start),ack)
+  assert.equal(r.view(second).me.id,'T1001')
+  assert.equal(r.view(second).canAct,true)
+  assert.equal(r.view(r.join({},randomUUID())).me.seat,null)
+})
+test('同房两端并行放弹，重复动作无副作用，重连和再战',()=>{
+  const r=new Room('demo',{}),key=randomUUID(),a=r.join({},key),b=r.join({},randomUUID())
+  const send=(who,action)=>r.call(who,'act',{window:r.window,commandId:randomUUID(),action})
+  send(a,{type:'start',fill:false})
+  r.state.tick=0
+  const cmd={action:{type:'input',dir:2,drop:true},window:r.window,commandId:randomUUID()}
+  const ack=r.call(a,'act',cmd)
+  send(b,{type:'input',dir:4,drop:true})
+  tick(r.state)
+  assert.deepEqual(ack,r.call(a,'act',cmd))
+  assert.equal(r.state.bombs.length,2)
+  r.leave(a)
+  const c=r.join({},key)
+  assert.deepEqual(r.view(b).data,r.view(c).data)
+  r.state.tick=LIMIT-1
+  tick(r.state)
+  assert.equal(r.view(b).results.length,2)
+  const old=r.matchId
+  r.call(c,'back',{})
+  assert.notEqual(r.matchId,old)
+  assert.equal(r.view(b).data.phase,'waiting')
+})
+test('电脑能主动破箱、拾取和避险，完整对局有界且可序列化',()=>{
+  for(const seed of [7,31,810]){
+    const s=create([4],seed)
+    begin(s,1)
+    for(let i=0;i<LIMIT+55;i++){
+      tick(s)
+      if(i%61===0)driver.view.parse(driver.project(s,null))
+      if(s.phase==='over')break
+    }
+    assert.equal(s.phase,'over')
+    assert.ok(s.actors.some(p=>p.seat<0&&p.points>0))
+    assert.ok(s.actors.some(p=>p.capacity>1||p.speed>1||p.range>2))
+    assert.ok(Buffer.byteLength(JSON.stringify(s))<512*1024)
+  }
+})
+
+import {maps,beltDir,ventWarning,ventActive} from './maps.js'
+const tile=(x,y)=>y*W+x
+function stage(id){
+  const s=create([2,4],29,id)
+  s.actors=s.actors.slice(0,2)
+  begin(s,Date.now())
+  s.tick=0
+  return s
+}
+test('20 张独立布局，四角可退，障碍清除后全图连通，通道和奖励合法',()=>{
+  assert.equal(maps.length,20)
+  for(const key of ['grid','name'])assert.equal(new Set(maps.map(m=>m[key])).size,20)
+  for(const [id,m] of maps.entries()){
+    assert.equal(m.grid.length,W*H)
+    assert.match(m.grid,/^[.xo#]+$/)
+    const reachable=new Set([0])
+    for(const n of reachable)for(let d=1;d<=4;d++){
+      const to=next(n,d)
+      if(to>=0&&m.grid[to]!=='#')reachable.add(to)
+    }
+    assert.equal(reachable.size,m.grid.replaceAll('#','').length,m.name)
+    for(const dx of [0,W-1])for(const dy of [0,H-1]){
+      for(const [x,y] of [[0,0],[1,0],[0,1],[2,0],[0,2]]){
+        const n=tile(Math.abs(dx-x),Math.abs(dy-y))
+        assert.equal(m.grid[n],'.',m.name+' corner '+n)
+        assert.equal(m.floor[n],'.',m.name+' mechanism near spawn')
+      }
+    }
+    for(const {pos,c} of m.pads){
+      assert.equal(m.grid[pos],'.')
+      if(beltDir[c])assert.equal(m.grid[next(pos,beltDir[c])],'.')
+      if(c==='A'||c==='B'){
+        assert.notEqual(m.links[pos],pos)
+        assert.equal(m.links[m.links[pos]],pos)
+        assert.equal(m.floor[m.links[pos]],c)
+      }
+    }
+    const s=create([1],14,id)
+    assert.equal(s.items.length,5)
+    for(const {pos} of s.items)assert.equal(m.grid[pos]+m.floor[pos],'..')
+    for(const pos of Object.keys(s.hidden))assert.ok('ox'.includes(m.grid[pos]))
+  }
+})
+test('房主才能选图，开局锁图，重复回执、旁观、刷新和再战保持一致',()=>{
+  const room=new Room('map-test',{})
+  const a=room.join({},randomUUID()),b=room.join({},randomUUID())
+  const cmd={action:{type:'map',mapId:19},window:room.window,commandId:randomUUID()}
+  assert.equal(room.call(b,'act',cmd).error.code,'MAP_LOCKED')
+  const ack=room.call(a,'act',cmd)
+  assert.equal(ack.result.window,cmd.window+1)
+  assert.deepEqual(room.call(a,'act',cmd),ack)
+  assert.equal(room.view(b).data.mapId,19)
+  assert.equal(room.view(b).data.map,maps[19].grid)
+  const start={action:{type:'start',fill:false},window:room.window,commandId:randomUUID()}
+  assert.ok(room.call(a,'act',start).result)
+  const spec=room.join({},randomUUID())
+  assert.equal(room.view(spec).data.mapId,19)
+  const change={...cmd,window:room.window,commandId:randomUUID()}
+  assert.equal(room.call(spec,'act',change).error.code,'SEAT')
+  assert.equal(room.call(a,'act',change).error.code,'MAP_LOCKED')
+  room.state.tick=LIMIT-1
+  tick(room.state)
+  room.call(a,'back',{})
+  assert.equal(room.view(a).data.mapId,19)
+  for(const mapId of [-1,20,1.5,'1',null])assert.equal(driver.action.safeParse({type:'map',mapId}).success,false)
+})
+test('传送带推动角色和水弹，允许侧出，运送时不重置引爆时间或叠弹',()=>{
+  const s=stage(1),p=s.actors[0]
+  p.pos=tile(2,2)
+  control(s,p,4,true)
+  tick(s)
+  assert.equal(p.pos,tile(3,2))
+  steps(s,4)
+  assert.equal(s.bombs[0].pos,tile(3,2))
+  assert.equal(s.bombs[0].due,FUSE)
+  s.bombs.push({pos:tile(4,2),seat:4,range:2,due:60})
+  s.map[tile(3,3)]='.'
+  control(s,p,3,false)
+  tick(s)
+  assert.equal(p.pos,tile(3,3))
+  steps(s,4)
+  assert.equal(s.bombs[0].pos,tile(3,2))
+  assert.equal(s.bombs[1].pos,tile(5,2))
+})
+test('星门只在入格瞬移一次，堵塞出口时留在入口，传送后能被出口水浪击中',()=>{
+  const src=tile(3,1),dest=tile(11,9)
+  for(const mode of ['free','blocked','wet']){
+    const s=stage(2),p=s.actors[0]
+    p.pos=src-1
+    if(mode==='blocked')s.bombs.push({pos:dest,seat:4,range:2,due:40})
+    if(mode==='wet')s.waves.push({pos:dest,seat:4,until:6})
+    control(s,p,2,false);tick(s);control(s,p,0,false);steps(s,8)
+    assert.equal(p.pos,mode==='blocked'?src:dest)
+    assert.equal(p.hp,mode==='wet'?2:3)
+    assert.equal(s.events.filter(e=>e.type==='warp').length,mode==='blocked'?0:2)
+  }
+})
+test('冰面保持方向，遇水弹停下，泥潭与加速板只影响当前步长',()=>{
+  const s=stage(3),p=s.actors[0]
+  p.pos=tile(7,0)
+  control(s,p,3,false);tick(s);control(s,p,0,false)
+  assert.equal(p.moveTicks,3)
+  steps(s,9)
+  assert.equal(p.pos,tile(7,4))
+  s.bombs.push({pos:tile(7,5),seat:4,range:2,due:50})
+  steps(s,6)
+  assert.equal(p.pos,tile(7,4))
+  assert.equal(p.glide,0)
+  for(const [id,x,y,ticks]of [[4,3,2,8],[6,2,1,2]]){
+    const a=stage(id),q=a.actors[0]
+    q.pos=tile(x,y-1)
+    control(a,q,3,false);tick(a)
+    assert.equal(q.moveAt,a.tick+ticks)
+    assert.equal(q.speed,1)
+  }
+})
+test('喷泉预警、喷发、护盾、连锁与中立伤害计分',()=>{
+  assert.equal(ventWarning(49),false)
+  assert.ok(ventWarning(50)&&ventWarning(69)&&ventActive(70)&&!ventActive(80))
+  const s=stage(5),[a,b]=s.actors
+  s.tick=68
+  a.pos=tile(2,2);b.pos=tile(12,2);b.shield=true
+  tick(s)
+  assert.equal(a.hp,3)
+  tick(s)
+  assert.equal(a.hp,2)
+  assert.equal(b.shield,false)
+  assert.deepEqual(scores(s),[20000,30000])
+  const spot=tile(7,5)
+  s.bombs.push({pos:spot,range:1,seat:2,due:105})
+  tick(s)
+  assert.equal(s.bombs.length,0)
+  assert.ok(s.events.some(e=>e.type==='burst'&&e.pos===spot))
+})
+test('20 图电脑对局推进至结算，所有快照可验证并从 JSON 恢复',()=>{
+  for(const [id,m] of maps.entries()){
+    let s=create([2],231,id)
+    begin(s,0)
+    for(let i=0;i<LIMIT+51&&s.phase==='running';i++){
+      tick(s)
+      if(i%100===0){
+        const data=driver.view.parse(driver.project(s,null))
+        assert.equal(data.mapId,id)
+        assert.ok(data.actors.every(a=>s.map[a.pos]==='.'))
+        assert.equal(new Set(s.bombs.map(b=>b.pos)).size,s.bombs.length)
+        s=JSON.parse(JSON.stringify(s))
+      }
+    }
+    assert.equal(s.phase,'over',m.name)
+    assert.ok(s.actors.some(a=>a.points>0),m.name)
+  }
+})
