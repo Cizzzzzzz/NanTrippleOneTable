@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "number",
+      "const": 1
+    },
+    "manifest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,39}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+        },
+        "genre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+        },
+        "driver": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,39}$"
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "cubes",
+            "stones",
+            "cards"
+          ]
+        },
+        "sdk": {
+          "type": "number",
+          "const": 1
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "name",
+        "description",
+        "genre",
+        "driver",
+        "sdk"
+      ],
+      "additionalProperties": false
+    },
+    "files": {
+      "type": "object",
+      "properties": {
+        "index.html": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "client.js": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200000
+        },
+        "game.css": {
+          "type": "string",
+          "maxLength": 60000
+        }
+      },
+      "required": [
+        "index.html",
+        "client.js"
+      ],
+      "additionalProperties": false
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "number",
+          "const": 1
+        },
+        "entries": {
+          "minItems": 1,
+          "maxItems": 2048,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 144,
+                "pattern": "^(boot|play|detail|original)\\/(?:[a-z0-9][a-z0-9_-]*\\/)*[a-z0-9][a-z0-9_-]*\\.(?:webp|jpg|png|avif|ogg|mp3|woff2)$"
+              },
+              "bytes": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 16777216
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "path",
+              "bytes",
+              "sha256"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "format",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "worker": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1048576
+    },
+    "contract": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "action": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "view": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "action",
+        "view"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "manifest",
+    "files",
+    "worker",
+    "contract"
+  ],
+  "additionalProperties": false
+}

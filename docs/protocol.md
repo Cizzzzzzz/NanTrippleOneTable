@@ -1,0 +1,84 @@
+# 宿主协议 v1
+
+本页供平台 UI、自动化测试与受信客户端使用。游戏 iframe 的接入点是 [SDK](integration.md)。[完整字段](openapi.json)与[操作索引](api.md)来自 [server/schema.js](../server/schema.js)，成功返回也经过运行时校验。严格对象拒绝未知字段。`npm run contracts` 更新文档，`npm test` 检查漂移。
+
+## 公共资源协议
+
+discovery.resources 提供资源版本、Schema、SDK 和[资源手册](resources.md)。GameView.game.resourceFormat 为可选的资源协议标识。入口随版本固定，图片、字体和音频在游戏站点的内容地址按需读取。用户身份、控制权和私密视图仍经原通道传输。
+
+## 1　传输和身份
+
+所有业务路径以 `/api/v1/` 开头。`GET state` 支持匿名浏览。其余接口均为 POST，发送 `Content-Type: application/json` 和 JSON 对象，空对象写 `{}`。浏览器从宿主同源调用，自动发送 Cookie 和 Origin。命令行测试自行保存 Cookie 并发送配置的完整 Origin。服务不向跨域脚本开放凭证读取。常规请求上限 32 KiB，games/upload 上限 512 KiB。成功 HTTP 200 直接返回对应对象，错误使用统一结构。
+
+```json
+{
+  "error": {
+    "code": "INVALID",
+    "message": "请检查输入格式",
+    "fields": ["game.version"]
+  }
+}
+```
+
+fields 只在参数校验失败时出现。客户端依据 code 分支，中文 message 用于展示。OpenAPI x-access 的 public 为注册与登录，optional 为匿名可请求，member 为有会话且满足具体资源条件，host 为当前房主，player 为开局参与者。未登录时 state 中 me 与 room 为 null，私有列表为空。
+
+- 注册账号为 3 至 24 位 ASCII 字母、数字、下划线，大小写不敏感。密码 8 至 128 个代码单元，昵称 1 至 18 个，头像为 0 至 7。注册成功直接登录，Cookie 有效 7 天，数据库只保留令牌摘要。`logout` 可传 `{"all":true}` 注销所有设备。
+- `GET state` 返回 me、games、friends、room、invitations、history、applications。history 取最近 30 份本人的已结束记录，applications 仅自己的最近 30 条。游戏 iframe 无权调用这些接口。普通玩家身份只在房间成员和好友等授权范围共享，局内 SDK 使用按游戏映射的 ID。
+- `GET /health` 检查进程与数据库连通。发现文档、SDK、Schema 和 OpenAPI 是公开资源。注册、登录、动作等请求不要写入反向代理的请求体日志。
+- 当前每分钟限制包括单来源注册和登录合计 30 次、上传 12 次、全部业务接口 6000 次，每账号 1200 次，聊天、入房申请、房内邀请、好友申请、网址提交另各 30 次。基于直连来源，代理部署需在边缘额外限速。并发密码派生上限 3。限额在进程内维护。
+
+## 2　典型请求顺序
+
+每一步均从最新状态读取当前 room.id、room.revision 和选中版本。示意中的花括号是字段占位，复制时换成实际 UUID 与数字。真实四账号实现见 [测试](../tests/platform.test.js)。
+
+| 目的 | 调用和载荷 | 约束 |
+|---|---|---|
+| 加好友 | `friends/request {login}` → 接收者 `friends/accept {userId}` | 通过 state.friends 取申请人 ID。remove 可撤回、拒绝或移除 |
+| 建房 | `rooms/create {"game":{"id":"duel","version":"1.0.0"}}` | 可省略 game 创建空房。返回 roomId、code。预选游戏时房主坐 1 号位 |
+| 好友邀请 | `rooms/invite {roomId,target}` | target 为已确认好友 ID，接收者用 invitations[].id 兑换 |
+| 链接邀请 | `rooms/invite {roomId,uses:1}` | uses 默认为 1，范围 1 至 12。返回 token 仅此一次，放入 `/#invite/<token>`。链接和好友邀请 30 分钟失效 |
+| 预览与加入 | `invites/preview` 和 `invites/accept` 各传 `{token}` 或 `{inviteId}` | 二选一，链接须持有令牌。目标好友、房主或发送者可用 revoke 撤销适用的邀请 |
+| 房号申请 | `rooms/apply {code}` → 房主 `rooms/review {roomId,userId,allow}` | code 是六位字符串，申请保留 5 分钟，审批列表只发给房主 |
+| 选游戏 | `rooms/select {roomId,revision,game:{id,version}}` | 仅房主、等待中。原成员保留，全部重新准备，房主默认坐 1 号位 |
+| 选座与准备 | `rooms/seat {roomId,revision,seat}` → `rooms/ready {roomId,revision,ready}` | seat 从 1 开始，null 旁观。每次重新读取 revision。玩家独立准备，观众不参与判定 |
+| 房内消息 | `rooms/chat {roomId,text}` | 保留最近 60 条，最多 180 个代码单元。聊天本身不更新选座版本 |
+| 开局 | `rooms/start {roomId,revision}` | 仅房主。须达到最小人数，入座者全部准备，返回 matchId。已有活动局不能再开 |
+| 进入游戏 | `matches/claim {matchId}` → `matches/view {matchId,controller}` | 本席显式获取控制，观众 controller=null。进入 `/play/<matchId>` 时由宿主处理连接。允许直接访问后手动接管 |
+| 执行动作 | `matches/act {matchId,controller,window,commandId,action}` | 当前控制者专用。action 必须满足驱动 Schema，返回 {commandId,window,finished} |
+| 查回执 | `matches/receipt {matchId,commandId}` | 仅本局本人的已提交命令，在仍是房间成员时可用 |
+| 结算与返回 | 驱动返回 scores 自动结束，或房主 `matches/abort {matchId}` | 结果写入开局名单。中止不计分。成员留在原房，所有准备状态重置 |
+| 房主管理 | `rooms/transfer {roomId,revision,userId}` | 接收者须为当前成员。主动离房时优先交给在线成员 |
+| 离开与解散 | `rooms/leave` 或房主 `rooms/close`，均传 `{roomId,revision}` | 活动对局只允许旁观者主动离房。游戏玩家可返回等待页面，结束后再离房。最后一人离开即关闭 |
+
+访客点击邀请先登录，登录后回到邀请预览。若受邀者已在别的房间，先由本人决定是否离开。平台每个账号同时只加入一个房间，每房最多 12 名成员。进行中加入者不自动补位。每一场有独立 matchId，当前房间成员可按权限查询已知局号的视图。
+
+## 3　重试和一致性
+
+- **房间 revision** 是平台给出的不透明整数，成员或选座相关变化后应重新读 state。发生 STALE_ROOM 时重新确认意图。创建、邀请、聊天、开始等并非通用幂等接口，超时后先核对状态。重复点开始只能产生一场活动局。
+- **控制权 controller** 绑定具体玩家、登录会话和对局。新 claim 覆盖旧授权，旧端可以观察但不能写入。页面刷新使用宿主标签页暂存的控制编号并重新向服务器校验。身份 Cookie 单独管理。复制标签页可能继承原标签页的控制编号，需要显式接管时重新 claim。
+- **决策窗口 window** 属于某一局，初始为 1。公开动作递增，私密选择保持不变。旧请求不能自动改用新窗口。游戏自行处理当前席位是否能做该动作。
+- **commandId** 为每次玩家意图生成的 UUID。同一局同一人复用 ID 与内容时返原回执，字段顺序不影响结果。已知提交成功不得重新生成 ID 再发。未知时先查 receipt，仍无记录且当前控制权及窗口有效时可按原 ID、原动作、原窗口重试。退出房间、会话失效或控制权变化会限制访问。
+- **个人存档 revision** 是独立修订号。操作路径为 saves/list、read、write、delete，写入或删除须提供当前 controller。保存成功使用返回值，不自行计算下一个修订号。冲突需重新读取，删除再创建也会获得新版本。
+
+## 4　实时通知与断开
+
+宿主登录后连接同源 `/api/v1/live`，线上走 WSS。握手须有有效 Cookie、匹配的 Origin 和 Host。服务端向相关成员发送 `{"type":"sync"}`，仅表示刷新。连接建立后也会发一次。大厅拉 state，游戏页拉 matches/view。不要用 WebSocket 提交业务命令或主动发文本心跳。服务端约每 15 秒进行协议 Ping，连接数每账号最多 10 条。
+
+客户端断开后从 400 毫秒退避到 8 秒重新连接，每 30 秒及页面恢复时主动同步。服务端不依赖消息历史，客户端可随时以个人快照覆盖本地状态。大约每 15 秒执行成员检查，有其他在线成员时离线房主超过 90 秒转让，等待中的离线成员超过 10 分钟释放。进行中的席位持续保留。全员离线超过 24 小时会中止并关闭房间。没有自动机器人补位。重启后的恢复依赖数据库、同一规则版本和有效账号。
+
+## 5　错误处理表
+
+| 状态 | code | 处理 |
+|---|---|---|
+| 400 / 405 / 415 | INVALID、BAD_JSON、METHOD、JSON_REQUIRED | 对照输入 Schema，使用正确的动词和 Content-Type |
+| 401 | BAD_LOGIN、UNAUTHORIZED | 检查账号或重新登录 |
+| 403 | HOST、BAD_ORIGIN、FORBIDDEN、HOST_ONLY、NO_ROOM、NOT_FRIEND、SPECTATOR、CONTROL_LOST、NOT_OWNER | 校验站点、资源、角色与控制权。控制丢失时经本人确认再接管 |
+| 404 / 410 | NO_PLAYER、NOT_FOUND、NO_REQUEST、ROOM_GONE、INVITE_INVALID、NO_RECEIPT、NO_MATCH、RELEASE_UNAVAILABLE | 刷新状态，按实际情况申请新邀请或选择可用版本。回执例外见前节 |
+| 409 | TAKEN、FRIEND_EXISTS、DUPLICATE、IMMUTABLE、ALREADY_IN_ROOM、ROOM_FULL、NO_GAME、NO_SEAT、BAD_SEAT、PLAYER_COUNT、NOT_READY、PLAYING、ENDED | 资源状态冲突，先查看实际状态再决定下一步 |
+| 409 | OCCUPIED、STALE_ROOM、STALE_WINDOW、ID_REUSED、SAVE_CHANGED、INVALID_CARD、OUT_OF_TURN | 禁止盲重试。重新获取可见状态或解决版本冲突 |
+| 413 / 429 | TOO_LARGE、STATE_LIMIT、SAVE_LIMIT、QUEUE_FULL、RATE_LIMIT、BUSY、RULE_BUSY | 缩小内容，等待容量或退避。联系维护者处理驱动状态超限 |
+| 500 / 502 / 503 | INTERNAL、BAD_RESULTS、BAD_PROJECTION、PRIVATE_LEAK、DRIVER_MISSING、RULE_UNAVAILABLE | 停止自动推进并保留错误码。检查对应版本，敏感信息不写客户端日志 |
+
+规则在独立进程中计算，提交时再次检查会话、窗口和完整局面。STATE_CHANGED 需要刷新。暂停规则时仍可读取已提交的个人视图。平台按开局版本取契约 `GET /contracts/{gameId}/{version}.json`。详见 [工程边界](boundaries.md)。
+
+SDK 额外可能报告 NETWORK 或 TIMEOUT。收到超时无法推断服务端是否完成了动作。新游戏可增加领域错误码，随对应驱动说明发布。

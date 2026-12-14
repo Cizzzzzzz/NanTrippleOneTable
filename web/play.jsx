@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { call, subscribe } from './api.js'
+const back = () => location.replace('/#room')
+const ops = {
+  act: 'matches/act',
+  view: 'matches/view',
+  receipt: 'matches/receipt',
+  read: 'saves/read',
+  write: 'saves/write',
+  list: 'saves/list',
+  remove: 'saves/delete',
+}
+const withController = new Set(['act', 'view', 'write', 'remove'])
+export function Play({ matchId }) {
+  const [view, setView] = useState(),
+    [url, setURL] = useState(),
+    [status, setStatus] = useState('正在恢复对局…'),
+    [online, setOnline] = useState(false)
+  const frame = useRef(),
+    port = useRef(),
+    refresh = useRef(),
+    controller = useRef(sessionStorage.getItem(matchId))
+  function update(data) {
+    setView(data)
+    if (port.current) setStatus('')
+    port.current?.postMessage({ type: 'view', view: data })
+  }
+  async function claim() {
+    const grant = await call('matches/claim', { matchId })
+    controller.current = grant.controller
+    if (grant.controller) sessionStorage.setItem(matchId, grant.controller)
+    await refresh.current()
+  }
+  useEffect(() => {
+    let current = 0,
+      closed = false
+    refresh.current = async () => {
+      const request = ++current
+      try {
+        const data = await call('matches/view', { matchId, controller: controller.current })
+        if (request !== current || closed) return
+        update(data)
+      } catch (e) {
+        if (['UNAUTHORIZED', 'NO_MATCH'].includes(e.code)) back()
+        else setStatus(e.message)
+      }
+    }
+    fetch('/config.json')
+      .then((r) => r.json())
+      .then(async (config) => {
+        await refresh.current()
+        if (closed) return
+        setURL(config.gameOrigin)
+      })
+    const stop = subscribe(
+      () => refresh.current(),
+      (value) => setOnline(value),
+    )
+    return () => {
+      closed = true
+      stop()
+      port.current?.close()
+    }
+  }, [matchId])
+  // Chrome partitions the HTTP cache by site. Keep per-release origins below a stable local game site.
+  const localSite =
+    view?.game.resourceFormat === 1 && url && new URL(url).hostname === 'localhost'
+      ? 'game-' + view.game.id + '.'
+      : ''
+  const src =
+    view && url
+      ? view.game.bundleId
+        ? url.replace('://', '://' + view.game.bundleId + '.' + localSite) + '/index.html'
+        : view.game.entry || null
+      : null
+  const safe = src && new URL(src).origin !== location.origin
+  const latest = useRef()
+  latest.current = view
+  useEffect(() => {
+    if (!safe) return
+    const origin = new URL(src).origin
+    const timer = setTimeout(() => setStatus('游戏响应超时，可刷新或返回房间'), 12000)
+    const hello = (e) => {
+      if (
+        e.source !== frame.current?.contentWindow ||
+        e.origin !== origin ||
+        e.data?.type !== 'nan.ready' ||
+        e.data.sdk !== 1
+      )
+        return
+      clearTimeout(timer)
+      setStatus('')
+      port.current?.close()
+      const channel = new MessageChannel()
+      const link = channel.port1
+      port.current = link
+      e.source.postMessage({ type: 'nan.connect', sdk: 1 }, origin, [channel.port2])
+      link.postMessage({ type: 'view', view: latest.current })
+      link.postMessage({ type: 'status', online: navigator.onLine })
+      link.onmessage = async ({ data }) => {
+        if (!data || typeof data.id !== 'string' || link !== port.current) return
+        const { id, method, body } = data
+        if (method === 'back') {
+          link.postMessage({ type: 'reply', id, result: { ok: true } })
+          back()
+          return
+        }
+        if (!Object.hasOwn(ops, method)) return
+        try {
+          const request = { ...body, matchId }
+          if (withController.has(method)) request.controller = controller.current
+          const result = await call(ops[method], request)
+          link.postMessage({ type: 'reply', id, result })
+          if (method === 'act' || method === 'view') refresh.current()
+        } catch (e) {
+          link.postMessage({
+            type: 'reply',
+            id,
+            error: { code: e.code ?? 'NETWORK', message: e.message, fields: e.fields },
+          })
+          refresh.current()
+        }
+      }
+    }
+    window.addEventListener('message', hello)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('message', hello)
+      port.current?.close()
+    }
+  }, [src])
+  useEffect(() => {
+    port.current?.postMessage({ type: 'status', online })
+  }, [online])
+  return (
+    <main class="play">
+      <header>
+        <button onClick={back}>返回房间</button>
+        <b>{view?.game.name}</b>
+        <span>
+          {!online ? '重连中…' : view?.me.seat ? view.me.name + ' · ' + view.me.seat + ' 号位' : '旁观'}
+        </span>
+        {view?.status === 'active' && view.me.seat && !view.canAct && (
+          <button class="primary" onClick={() => claim().catch((e) => setStatus(e.message))}>
+            接管座位
+          </button>
+        )}
+      </header>
+      {!!status && <div class="load">{status}</div>}
+      {safe && (
+        <iframe
+          ref={frame}
+          sandbox="allow-scripts allow-same-origin"
+          referrerPolicy="no-referrer"
+          title={view.game.name}
+          src={src}
+        />
+      )}
+    </main>
+  )
+}

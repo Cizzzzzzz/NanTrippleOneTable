@@ -1,0 +1,33 @@
+# Local builds and tools
+node_modules/
+dist/
+output/
+coverage/
+.npm-cache/
+.playwright*/
+*.log
+*.har
+
+# Account data, sessions and installed releases
+data/
+*.assets/
+*.sqlite*
+*.db
+*.db-*
+*.db.*
+
+# Local credentials and signing material
+.env
+.env.*
+.npmrc
+*.pem
+*.key
+*.pfx
+*.p12
+*.jks
+*.keystore
+*.sig
+credentials.json
+secrets.json
+id_rsa
+id_ed25519

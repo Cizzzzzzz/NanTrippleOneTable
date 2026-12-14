@@ -1,0 +1,26 @@
+{
+  "name": "NanTrippleOne",
+  "protocol": 1,
+  "apiBase": "/api/v1/",
+  "openapi": "/openapi.json",
+  "sdk": "/sdk/client.js",
+  "types": "/sdk/client.d.ts",
+  "manifest": "/game.schema.json",
+  "guide": "/integration.md",
+  "transport": "iframe+MessageChannel",
+  "notifications": "/api/v1/live",
+  "drivers": [],
+  "releaseSchema": "/release.schema.json",
+  "resources": {
+    "format": 1,
+    "schema": "/resources.schema.json",
+    "guide": "/resources.md",
+    "sdk": "/sdk/resources.js",
+    "types": "/sdk/resources.d.ts",
+    "builder": "/sdk/resource-pack.mjs",
+    "route": "/assets/v1/{gameId}/{sha256}.{ext}"
+  },
+  "boundaries": "/boundaries.md",
+  "ruleTypes": "/sdk/driver.d.ts",
+  "contract": "/contracts/{gameId}/{version}.json"
+}

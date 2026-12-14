@@ -1,0 +1,17 @@
+[
+  {
+    "id": "dice",
+    "sha256": "4b559448356d4a5552442b91280f0de7501d5d551751dd0620d4fe40d319d1fc",
+    "legacyHash": "bbebed2ac7a075218439936cbd75680360c258d1fb48d6b7560747032111941e"
+  },
+  {
+    "id": "duel",
+    "sha256": "a61e5b744e81df25e278d54f888abc8784d5cc44b3168ecc5729dfb25307683f",
+    "legacyHash": "e50a2fb3bfd188c8893d0158aadd7ced4332ad9995e27781bcedac39af6831df"
+  },
+  {
+    "id": "gomoku",
+    "sha256": "45a9f7cf4bc866023a04b749aa4f9db271682f5e71d706f13076d986bea27914",
+    "legacyHash": "b9cea50b7947e504ed50413e831134b2a681ef0de2bfea4b0c2f76508a8d7397"
+  }
+]

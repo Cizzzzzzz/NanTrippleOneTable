@@ -1,0 +1,9 @@
+{
+  "id": "score-table",
+  "version": "1.0.0",
+  "name": "三分计分桌",
+  "description": "每次点击获得一分，先到三分的玩家获胜。",
+  "genre": "自由桌面",
+  "driver": "score-table-v1",
+  "sdk": 1
+}

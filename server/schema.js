@@ -1,0 +1,189 @@
+import { z } from 'zod'
+
+export const obj = z.strictObject
+const str = z.string(),
+  int = z.int(),
+  bool = z.boolean(),
+  id = z.uuid(),
+  maybeId = id.nullable()
+const trimmed = (n) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(n)
+    .regex(/^[^\p{Cc}\p{Cf}]+$/u)
+export const gameId = str.regex(/^[a-z][a-z0-9-]{1,39}$/)
+export const version = str.regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/)
+const entry = z
+  .url()
+  .max(500)
+  .refine((value) => {
+    const u = new URL(value)
+    return !u.username && !u.password && !u.search && !u.hash && u.protocol === 'https:'
+  }, '需要 HTTPS 固定入口')
+export const manifest = obj({
+  id: gameId,
+  version,
+  name: trimmed(24),
+  description: trimmed(140),
+  genre: trimmed(12),
+  driver: gameId,
+  theme: z.enum(['cubes', 'stones', 'cards']).optional(),
+  entry: entry.optional(),
+  sdk: z.literal(1),
+})
+export const game = manifest.extend({
+  minPlayers: int,
+  maxPlayers: int,
+  resourceFormat: z.literal(1).optional(),
+  bundleId: str.regex(/^[0-9a-f]{32}$/).optional(),
+})
+export const files = obj({
+  'index.html': str.min(1).max(65536),
+  'client.js': str.min(1).max(200000),
+  'game.css': str.max(60000).optional(),
+})
+const player = obj({ id, login: str, name: str, avatar: int })
+const member = player.extend({ seat: int.nullable(), ready: bool, online: bool })
+const room = obj({
+  id,
+  code: str,
+  host: id,
+  revision: int,
+  game: game.nullable(),
+  matchId: maybeId,
+  members: z.array(member),
+  requests: z.array(player),
+  invites: z.array(obj({ id, target: maybeId, expires: int, remaining: int })),
+  messages: z.array(obj({ id: int, uid: id, text: str, created: int })),
+})
+const lobby = obj({
+  me: player.nullable(),
+  games: z.array(game),
+  room: room.nullable(),
+  friends: z.array(player.extend({ online: bool, status: z.enum(['accepted', 'incoming', 'outgoing']) })),
+  invitations: z.array(obj({ id, roomId: id, code: str, sender: str, expires: int })),
+  history: z.array(
+    obj({ id, game: gameId, version, seat: int, score: int.nullable(), reason: str, ended: int }),
+  ),
+  applications: z.array(obj({ id, status: str, manifest, created: int, upload: bool })),
+})
+const actor = obj({ id: str, name: str, avatar: int, seat: int.nullable() })
+export const view = obj({
+  matchId: id,
+  roomId: id,
+  gameId,
+  version,
+  game,
+  window: int,
+  me: actor,
+  players: z.array(actor),
+  status: z.enum(['active', 'finished', 'aborted']),
+  canAct: bool,
+  data: z.unknown(),
+  results: z.array(obj({ seat: int, score: int.nullable() })),
+})
+const handle = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_]{3,24}$/)
+const auth = { login: handle, password: z.string().min(8).max(128) }
+const name = trimmed(18),
+  avatar = int.min(0).max(7)
+const ok = obj({ ok: z.literal(true) })
+const token = str.regex(/^[a-zA-Z0-9_-]{43}$/)
+const slot = str.regex(/^[a-zA-Z0-9_-]{1,48}$/)
+const roomId = { roomId: id },
+  guarded = { ...roomId, revision: int }
+const session = { matchId: id },
+  control = { ...session, controller: id }
+const ticket = z.union([obj({ inviteId: id }), obj({ token })])
+const invite = obj({ id, token: token.nullable(), expires: int })
+const choice = obj({ id: gameId, version })
+const cmd = obj({ ...control, commandId: id, window: int.positive(), action: z.record(str, z.unknown()) })
+const commandAck = obj({ commandId: id, window: int, finished: bool })
+const save = obj({ revision: int, data: z.unknown(), updated: int.nullable() })
+const spec = (summary, input, output = ok, access = 'member', method = 'POST') => ({
+  summary,
+  input,
+  output,
+  access,
+  method,
+})
+export const api = {
+  state: spec('当前用户、目录、好友、房间和历史的统一快照', obj({}), lobby, 'optional', 'GET'),
+  register: spec('注册并签发当前浏览器会话', obj({ ...auth, name }), ok, 'public'),
+  login: spec('登录并替换本浏览器会话', obj(auth), ok, 'public'),
+  logout: spec('注销本次或全部登录', obj({ all: bool.optional() })),
+  profile: spec('更新统一昵称与头像', obj({ name, avatar })),
+  'friends/request': spec('通过账号申请好友', obj({ login: handle })),
+  'friends/accept': spec('接受好友申请', obj({ userId: id })),
+  'friends/remove': spec('解除好友或拒绝申请', obj({ userId: id })),
+  'rooms/create': spec(
+    '新建好友房，可预选游戏',
+    obj({ game: choice.optional() }),
+    obj({ roomId: id, code: str }),
+  ),
+  'rooms/apply': spec('凭房号申请加入', obj({ code: str.regex(/^[0-9]{6}$/) })),
+  'rooms/review': spec('处理入房申请', obj({ ...roomId, userId: id, allow: bool }), ok, 'host'),
+  'rooms/invite': spec(
+    '发送好友邀请或创建分享链接',
+    obj({ ...roomId, target: id.optional(), uses: int.min(1).max(12).optional() }),
+    invite,
+  ),
+  'invites/preview': spec(
+    '预览有效邀请',
+    ticket,
+    obj({ roomId: id, code: str, sender: str, count: int, game: str.nullable(), expires: int }),
+  ),
+  'invites/accept': spec('兑换邀请进入房间', ticket),
+  'invites/revoke': spec('撤销或拒绝邀请', obj({ inviteId: id })),
+  'rooms/select': spec('更换游戏并重置座位与准备', obj({ ...guarded, game: choice }), ok, 'host'),
+  'rooms/seat': spec('选择空位或切换为旁观', obj({ ...guarded, seat: int.positive().nullable() })),
+  'rooms/ready': spec('设置本席准备状态', obj({ ...guarded, ready: bool })),
+  'rooms/chat': spec('发送同房短消息', obj({ ...roomId, text: trimmed(180) })),
+  'rooms/transfer': spec('转移房主', obj({ ...guarded, userId: id }), ok, 'host'),
+  'rooms/leave': spec('退出房间，进行中的玩家须先结束对局', obj(guarded)),
+  'rooms/close': spec('解散等待室', obj(guarded), ok, 'host'),
+  'rooms/start': spec('冻结版本和座次，创建唯一活动对局', obj(guarded), obj(session), 'host'),
+  'matches/abort': spec('中止本房当前对局', obj(session), ok, 'host'),
+  'matches/claim': spec('确认取得本席控制权，旧控制失效', obj(session), obj({ controller: id.nullable() })),
+  'matches/view': spec(
+    '按访问者权限恢复个人视图',
+    obj({ ...session, controller: id.nullable().optional() }),
+    view,
+  ),
+  'matches/act': spec('提交局内动作，同命令 ID 幂等', cmd, commandAck, 'player'),
+  'matches/receipt': spec('查询本人动作回执', obj({ ...session, commandId: id }), commandAck, 'player'),
+  'saves/read': spec('读取本人当前游戏存档', obj({ ...session, slot }), save, 'player'),
+  'saves/write': spec(
+    '按修订号写入本人存档',
+    obj({ ...control, slot, revision: int.nonnegative(), data: z.unknown() }),
+    save,
+    'player',
+  ),
+  'saves/list': spec(
+    '列出本游戏的存档槽',
+    obj(session),
+    obj({ slots: z.array(obj({ slot, revision: int, updated: int })) }),
+    'player',
+  ),
+  'saves/delete': spec(
+    '按修订号删除本游戏的存档槽',
+    obj({ ...control, slot, revision: int.positive() }),
+    ok,
+    'player',
+  ),
+  'games/submit': spec(
+    '提交独立网页版本待审，要求 HTTPS 入口',
+    manifest.required({ entry: true }),
+    obj({ id }),
+  ),
+  'games/upload': spec(
+    '提交静态客户端包，等待审核',
+    obj({ manifest: manifest.omit({ entry: true }), files }),
+    obj({ id }),
+  ),
+}
+export const errorBody = obj({ error: obj({ code: str, message: str, fields: z.array(str).optional() }) })

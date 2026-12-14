@@ -1,0 +1,25 @@
+body {
+  background: #173a33;
+  color: white;
+  font: 16px/1.6 system-ui;
+  text-align: center;
+}
+strong {
+  display: block;
+  font-size: 80px;
+}
+button {
+  padding: 12px 20px;
+  font: inherit;
+  border: 0;
+  border-radius: 12px;
+  background: #dafa8d;
+  cursor: pointer;
+}
+output {
+  display: block;
+  margin: 14px;
+}
+button:disabled {
+  opacity: 0.5;
+}

@@ -1,0 +1,116 @@
+# NanTrippleOne 游戏接入手册 · SDK v1
+
+**最高优先级约束**　每次只改获授权的独立游戏工程。先读 [工程边界](boundaries.md)。严禁修改平台、其他游戏、共享目录、数据库或发布密钥。每款游戏拥有独立依赖、规则、UI、测试、构建和版本。配套 Skill 为 `$nan-tabletop-integration`。
+
+## 游戏资源分发
+
+带媒体的自定义规则工程读取 discovery.resources，按[资源包 v1](resources.md)分级打包并交付配套文件。每个游戏有自己的资源命名空间，浏览器缓存可复用相同内容。模板工程已接入本流程。无媒体的旧包仍按原协议运行。
+
+## 1　先确认接入路径
+
+在平台仓库中从 [AGENTS.md](../AGENTS.md) 开始。在外部仓库中，把以下任务说明与大厅地址交给开发 AI。
+
+> 访问大厅的 /.well-known/nan-platform.json。读取 guide、types 和 openapi，按 drivers 中的 action、view 指针找到动作和视图定义。判断能否复用已装驱动。使用 SDK 构建可嵌入的独立游戏页面，支持首屏与重连整份视图替换、空席与旁观、动作超时查回执、返回房间。复用平台的账号、房间与存档。生成 game.json 及可部署产物，写明需要安装的规则与测试结果。不要调用大厅账号接口给游戏创建第二套身份。
+
+例如本机地址为 `http://127.0.0.1:4310`。所有发现文档中的绝对路径相对此来源解析。与静态网页运行域名分开。浏览器中游戏页面不可跨站读取大厅的受保护接口。AI 可在本地用以下命令读取公开契约。
+
+```powershell
+$base = 'http://127.0.0.1:4310'
+$platform = Invoke-RestMethod "$base/.well-known/nan-platform.json"
+$api = Invoke-RestMethod ($base + $platform.openapi)
+$platform.drivers
+$api.components.schemas.'Action_duel-v1'
+$api.components.schemas.'View_duel-v1'
+```
+
+若 SDK 版本不为 1，应先检查兼容性。`/openapi.json` 里的 `GameView.data` 是扩展点，特定版本的数据类型与动作取 GET /contracts/{gameId}/{version}.json。公共模板视图另见 `View_<driver>`。动作取 `Action_<driver>`。游戏目录可在匿名 `GET /api/v1/state` 的 games 查看。需运行自己的服务器来验证一套全新规则时，请走第 6 节的受信规则安装路径。
+
+| 已安装驱动 | 席位 | action 示例 | data 主要字段 |
+|---|---|---|---|
+| gomoku-v1 | 2 | `{"type":"place","x":7,"y":7}` | seats 为升序席位号，turn 为行动席，board 为 225 个整数，0 空白，索引 y×15+x，last 为坐标或 null，winner 为席位、0 平局或 null |
+| duel-v1 | 2 至 6 | `{"type":"pick","card":5}` | seats、points 平行数组，pick 仅本席可见，history 是已揭示记录，每轮按席位号的字符串键取牌 |
+| dice-v1 | 1 至 8 | `{"type":"roll","sides":20}` 或 `{"type":"finish"}` | seats 与 totals 对齐，rolls 最多 24 条，新记录在前，包含 seat、sides、value |
+
+## 2　完整接入一款独立网页
+
+最短路径参考 [examples/roll](../examples/roll/)。星辰骰复用 dice-v1，无须改平台源码。
+
+1. 登录大厅，打开“开发者”，选择“静态包”。复制 [game.json](../examples/roll/game.json) 中的字段，规则选 dice-v1。文件选择器同时选中该目录下的 index.html、client.js 和 game.css。不要把清单当作第四个静态文件。
+2. 提交获得申请 ID。作者在开发者页看到待审核。维护者在平台项目根目录执行 `npm run platform -- list`、`npm run platform -- inspect <申请ID>`，核对作者、页面与来源。仅在确认内容可信后执行 `npm run platform -- approve <申请ID>`。拒绝使用 reject。以上操作使用与运行实例相同的 NAN_DB。
+3. 刷新大厅，即可看到新游戏。创建好友房，入座准备，开始游戏。点击掷骰，刷新页面核对上次记录。换房后只要使用同一游戏标识和账号，个人记录可继续读取。
+4. 更新时由同一作者使用相同 id 与新版本号重新提交。新局指向新版本。旧局继续绑定原规则和原页面位置。独立站请使用不可变版本路径。下架与回退详见运行手册。
+
+上传参数由 `games/upload` 声明。`manifest` 不含 entry。`files` 的键仅允许 index.html、client.js、可选 game.css，值均为原始文本。上限分别为 65536、200000、60000 个 UTF-16 代码单元，整个 JSON 经 UTF-8 编码不超过 512 KiB。每位用户最多 10 个待审提交。平台不会运行安装脚本或上传的服务端代码。
+
+静态包使用相对路径加载页面、模块与样式。内联脚本、内联样式、外部资源、联网请求和 Worker 默认关闭。每个已批准的静态包有自己的内容摘要子域名。`/config.js` 默认导出可信大厅来源，`/sdk/client.js` 提供 connect。模型、贴图和构建产物较大的项目建议走独立网址路径。
+
+## 3　对接已有的 Web 项目
+
+- 在开发者页选择“外部网址”，或通过 `games/submit` 提交一份含 entry 的完整清单。entry 必须是固定 HTTPS 页面，禁止携带用户名、密码、查询参数和片段。入口不能与平台同源。游戏站需在 CSP frame-ancestors 中允许准确的大厅来源，避免发送阻止嵌入的 X-Frame-Options。同一浏览器标签页的顶层仍是大厅的 `/play/<matchId>`。
+- 将 [sdk/client.js](../sdk/client.js) 与同名 [类型](../sdk/client.d.ts) 放在独立仓库并正常构建。host 取部署配置的可信完整来源，例如 `https://play.example.com`，不包含路径和尾斜线。不接受来自任意 URL 参数的 host。开发环境可把该值设为 `http://127.0.0.1:4310`。
+- 外部页面可用自己的框架、Canvas、WebGL、资源和 UI。在宿主内通过 iframe 和专用 MessageChannel 通信。默认 sandbox 仅允许脚本和独立来源语义，无弹窗、表单和顶层导航授权。游戏不能要求平台账号密码。当前 SDK 仅面向客户端和受信规则驱动，未向外部后台签发可供其自行验证的平台登录令牌。
+- 顶层地址变化、身份变更、断网和切回大厅都可能销毁当前页面。相机、排序、选中态和动画可保留在客户端，胜负、发牌、行动资格与实际结果在规则驱动中计算。直接从另一个网站打开游戏入口不会自动登录。
+
+```js
+import { connect } from './sdk/client.js'
+
+let latest
+const table = connect({
+  host: 'https://play.example.com',
+  onView(view) {
+    latest = view
+    renderFromSnapshot(view.data, view.players, view.me, view.status)
+  },
+  onStatus(online) {
+    setOfflineIndicator(!online)
+  }
+})
+
+async function roll() {
+  if (!latest?.canAct) return
+  const id = crypto.randomUUID()
+  const windowAtClick = latest.window
+  try {
+    await table.act({ type: 'roll', sides: 20 }, windowAtClick, id)
+  } catch (err) {
+    if (err.code === 'NETWORK' || err.code === 'TIMEOUT') {
+      // 若仍未知，保留原 id 和输入供后续查询。不能用新 id 自动再掷。
+      await table.receipt(id)
+    } else throw err
+  } finally {
+    await table.refresh()
+  }
+}
+```
+
+renderFromSnapshot 和 setOfflineIndicator 由游戏提供。完整可运行页面见 `examples/roll/client.js`。首次交互前等到 onView。connected 完成仅代表桥接建立。重复的 onView 应能安全地完全替换已有内容，不在回调中无条件 refresh。卸载时调用 close。
+
+## 4　SDK v1 调用约定
+
+| 方法 | 返回与边界 |
+|---|---|
+| `connect({host,onView,onStatus?})` | 建立连接，返回 Client。宿主与游戏双向校验源，10 秒未建立会拒绝 connected |
+| `act(action, window, commandId?)` | 返回 commandId、提交后 window、finished。关键动作显式传 UUID，以便响应丢失后查回执。必须有本席控制权 |
+| `receipt(commandId)` | 查询当前账号在当前局已提交的结果。未找到时返回 NO_RECEIPT。仅表示查询时尚无记录 |
+| `refresh()` | 请求当前个人视图。首帧、刷新、权限变化时都按整份快照重建。不要把动画结束作为推进依据 |
+| `list() / read(slot)` | 返回本游戏个人槽列表或单槽。不存在的槽返回 revision=0、data=null、updated=null |
+| `write(slot,revision,data)` | 创建时 revision=0，覆盖时传上次读取的修订号。返回新的 Save。冲突先重新读取，再决定是否合并 |
+| `remove(slot,revision)` | 删除对应版本的槽。再次创建会分配新的修订号，不能用删除前的版本覆盖 |
+| `back() / close()` | back 请求回到原房，close 关闭桥接并拒绝待完成请求。两者均不会代其他玩家结束游戏 |
+
+存档按平台账号、游戏 id、slot 三者隔离，同一游戏不同版本共享。每人每游戏最多 16 槽，每槽 JSON 最多 16 KiB，名称允许 1 至 48 个英文字母、数字、下划线或连字符。数据中自行保存 schemaVersion。参与者可以读取，进行中有控制权的参与者可以写入，观众无权访问。存档是玩家可控数据，不得用来证明得分和权利。服务器对局的自动持久化独立进行，不需要客户端调用 write。
+
+## 5　识别当前角色与时序
+
+view.me.id 是游戏内稳定代号。me.seat 从 1 开始，旁观者为 null。players 按开局顺序列出实际坐下的人，中间可能有空席。不要依赖数组下标等于席位。canAct 表示当前页面有提交权，仍需遵守本轮规则。status 取 active、finished、aborted。results 在结束后给出按席位的分数，中止分数为 null。
+
+每次提交携带当前决策窗口。暗选中某位玩家先选，不改变其他人的窗口，服务器只向本人通知。等所有人选择完成后才一起揭示。棋类和骰子动作公开更新后窗口递增。若收到 STALE_WINDOW，重新取视图并让玩家确认，不能把旧意图直接应用到新局面。
+
+## 6　自定义桌规
+
+在独立仓库中用 [规则类型](../sdk/driver.d.ts) 约束新游戏。Skill 内置的 `scripts/new-game.mjs` 可在不存在的新目录创建一套可运行工程。使用 `game.json` 声明 id、version、name、description、genre、driver 和 sdk。自定义规则的 driver 在自身版本内解析。公共模板仅供网页上传。清单 theme 可选 cards、stones 或 cubes。不要在平台中注册分支、图案或导入路径。
+
+1. 使用 setup({seats}) 初始化，reduce(state,{seat,action}) 执行规则，project(state,seat) 分别生成观众和每席视图。未公开信息留在完整局面中。人数范围 1 至 12。action 与 view 需要明确约束，示例适配器使用 Zod。
+2. 规则入口是单文件 ESM。每次调用读取 globalThis.nanInput。op=setup 有 seats，op=project 另有 state，op=act 再有 seat 和 action。仅向 stdout 输出一个 JSON 对象 `{state,views,out}` 或 `{error:{code,message}}`。views 顺序为观众、再按实际升序席位。out 取 `{}`、`{private:true}` 或 `{scores:[...]}`。私密动作不能改变其他视图。分数按 seats 顺序给安全整数。规则无持久进程和外部副作用。
+3. 在自己的目录构建 dist/release.json。格式见 [发布包 Schema](release.schema.json)。format 为 1，manifest 无 entry，files 为静态文件，worker 为规则源码，contract 为 min、max 和 action、view 两份 JSON Schema。JSON 最大 2 MiB。可选顶层 resources 字段引用同目录下的资源文件，校验和缓存规则见[资源包](resources.md)。正式版本不可覆盖。浏览器 SDK 副本可以直接打入 client.js。
+4. 按 [工程边界](boundaries.md) 完成测试、签名和交付。维护者验证签名并按游戏 ID 安装，平台无须重启。安装后根据发现文档 contract 读取精确版本契约。公开模板在运行实例动态列出，离线基础 OpenAPI 不包含已安装的游戏数据。

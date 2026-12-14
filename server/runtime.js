@@ -1,0 +1,160 @@
+import { spawn } from 'node:child_process'
+import { z } from 'zod'
+import { ensure, Problem, hash } from './security.js'
+
+const failure = () => new Problem(503, 'RULE_UNAVAILABLE', '此游戏的规则进程暂不可用')
+const reply = z.union([
+  z.strictObject({
+    error: z.strictObject({ code: z.string().regex(/^[A-Z_]{2,40}$/), message: z.string().min(1).max(160) }),
+  }),
+  z.strictObject({
+    state: z.json(),
+    views: z.array(z.json()).min(2).max(13),
+    out: z.strictObject({ private: z.boolean().optional(), scores: z.array(z.int()).max(12).optional() }),
+  }),
+])
+function bounded(value, depth = 0) {
+  if (depth > 48) throw failure()
+  if (value && typeof value === 'object') for (const child of Object.values(value)) bounded(child, depth + 1)
+}
+function decode(data, req) {
+  let result
+  try {
+    const raw = JSON.parse(data)
+    bounded(raw)
+    result = reply.parse(raw)
+  } catch {
+    throw failure()
+  }
+  if (result.error) {
+    const { code, message } = result.error
+    throw new Problem(code === 'INVALID' ? 400 : 409, code, message)
+  }
+  ensure(result.views.length === req.seats.length + 1, 'BAD_PROJECTION', '缺少玩家视图', 502)
+  ensure(req.op === 'act' || !Object.keys(result.out).length, 'BAD_RESULTS', '无效开局结果', 502)
+  return result
+}
+
+export function execute(worker, req, { timeout = 3500, mode = 'local' } = {}) {
+  const args = ['--permission', '--max-old-space-size=64', '--input-type=module', '-']
+  let command = process.execPath
+  let env =
+    process.platform === 'win32'
+      ? {
+          SystemRoot: process.env.SystemRoot,
+          ...Object.fromEntries(
+            'HOMEDRIVE HOMEPATH LOGONSERVER PATH SYSTEMDRIVE TEMP USERDOMAIN USERNAME USERPROFILE WINDIR'
+              .split(' ')
+              .map((k) => [k, '']),
+          ),
+        }
+      : {}
+  if (mode === 'docker') {
+    command = 'docker'
+    env = process.env
+    args.unshift(
+      'run',
+      '--rm',
+      '--pull=never',
+      '--network=none',
+      '--user=1000:1000',
+      '--read-only',
+      '--cap-drop=ALL',
+      '--security-opt=no-new-privileges',
+      '--pids-limit=32',
+      '--memory=192m',
+      '--cpus=0.75',
+      '-i',
+      'node:24.13.0-bookworm-slim',
+      'timeout',
+      '-s',
+      'KILL',
+      '3',
+      'node',
+    )
+  } else if (mode !== 'local') throw failure()
+  // No filesystem grants, inherited secrets, open DB handles, request headers or player IDs.
+  const source = 'globalThis.nanInput=JSON.parse(' + JSON.stringify(JSON.stringify(req)) + ');\n' + worker
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'], env, windowsHide: true })
+    const chunks = []
+    let size = 0,
+      done = false
+    const timer = setTimeout(fail, timeout)
+    function fail() {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      child.kill('SIGKILL')
+      reject(failure())
+    }
+    child.on('error', fail)
+    child.stdin.on('error', fail)
+    child.stdout.on('error', fail)
+    child.stdout.on('data', (part) => {
+      size += part.length
+      if (size > 2 * 1024 * 1024) fail()
+      else chunks.push(part)
+    })
+    child.on('close', (code) => {
+      if (done) return
+      if (code !== 0) return fail()
+      clearTimeout(timer)
+      done = true
+      try {
+        resolve(decode(Buffer.concat(chunks).toString('utf8'), req))
+      } catch (e) {
+        reject(e)
+      }
+    })
+    child.stdin.end(source)
+  })
+}
+
+// A rules request aborts the initial transaction. After the worker returns we re-run all
+// guards and compare the entire input, including hidden moves which don't advance window.
+class Pending {
+  constructor(id, key, worker, input) {
+    Object.assign(this, { id, key, worker, input })
+  }
+}
+export function createRuntime(db, { mode = process.env.NAN_RUNNER || 'local', timeout, run = execute } = {}) {
+  const running = new Map()
+  return async function transact(fn) {
+    const cached = new Map()
+    for (let attempt = 0; attempt <= 12; attempt++) {
+      try {
+        return db.transaction(() =>
+          fn((g, input) => {
+            const row = db.one(
+              'SELECT e.paused,r.digest FROM engines e JOIN releases r USING(game,version) WHERE e.game=? AND e.version=?',
+              g.id,
+              g.version,
+            )
+            ensure(row && !row.paused, 'RULE_UNAVAILABLE', '该版本规则服务已暂停或未安装', 503)
+            const key = hash(JSON.stringify([g.id, g.version, row.digest, input]))
+            if (cached.has(key)) return cached.get(key)
+            ensure((running.get(g.id) ?? 0) < 4, 'RULE_BUSY', '这款游戏正在处理其他请求，请稍后重试', 429)
+            const { worker } = db.one(
+              'SELECT worker FROM engines WHERE game=? AND version=?',
+              g.id,
+              g.version,
+            )
+            throw new Pending(g.id, key, worker, input)
+          }),
+        )
+      } catch (job) {
+        if (!(job instanceof Pending)) throw job
+        running.set(job.id, (running.get(job.id) ?? 0) + 1)
+        try {
+          cached.set(job.key, await run(job.worker, job.input, { mode, timeout }))
+        } finally {
+          const left = running.get(job.id) - 1
+          if (left) running.set(job.id, left)
+          else running.delete(job.id)
+        }
+      }
+    }
+    throw new Problem(409, 'STATE_CHANGED', '局面已变化，请刷新')
+  }
+}

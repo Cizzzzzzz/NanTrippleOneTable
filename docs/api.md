@@ -1,0 +1,40 @@
+# 平台 HTTP 接口索引
+
+由 npm run contracts 生成，请修改 server/schema.js 中的源契约。请求基址为 /api/v1/。参数必填，带 ? 的可选。完整类型见 [OpenAPI](openapi.json)，使用约定见 [接入手册](integration.md)。
+
+| 方法 | 路径 | 权限 | 说明 | 输入字段 | 成功返回 |
+|---|---|---|---|---|---|
+| GET | state | optional | 当前用户、目录、好友、房间和历史的统一快照 | 无 | me, games, room, friends, invitations, history, applications |
+| POST | register | public | 注册并签发当前浏览器会话 | login, password, name | ok |
+| POST | login | public | 登录并替换本浏览器会话 | login, password | ok |
+| POST | logout | member | 注销本次或全部登录 | all? | ok |
+| POST | profile | member | 更新统一昵称与头像 | name, avatar | ok |
+| POST | friends/request | member | 通过账号申请好友 | login | ok |
+| POST | friends/accept | member | 接受好友申请 | userId | ok |
+| POST | friends/remove | member | 解除好友或拒绝申请 | userId | ok |
+| POST | rooms/create | member | 新建好友房，可预选游戏 | game? | roomId, code |
+| POST | rooms/apply | member | 凭房号申请加入 | code | ok |
+| POST | rooms/review | host | 处理入房申请 | roomId, userId, allow | ok |
+| POST | rooms/invite | member | 发送好友邀请或创建分享链接 | roomId, target?, uses? | id, token, expires |
+| POST | invites/preview | member | 预览有效邀请 | inviteId 或 token | roomId, code, sender, count, game, expires |
+| POST | invites/accept | member | 兑换邀请进入房间 | inviteId 或 token | ok |
+| POST | invites/revoke | member | 撤销或拒绝邀请 | inviteId | ok |
+| POST | rooms/select | host | 更换游戏并重置座位与准备 | roomId, revision, game | ok |
+| POST | rooms/seat | member | 选择空位或切换为旁观 | roomId, revision, seat | ok |
+| POST | rooms/ready | member | 设置本席准备状态 | roomId, revision, ready | ok |
+| POST | rooms/chat | member | 发送同房短消息 | roomId, text | ok |
+| POST | rooms/transfer | host | 转移房主 | roomId, revision, userId | ok |
+| POST | rooms/leave | member | 退出房间，进行中的玩家须先结束对局 | roomId, revision | ok |
+| POST | rooms/close | host | 解散等待室 | roomId, revision | ok |
+| POST | rooms/start | host | 冻结版本和座次，创建唯一活动对局 | roomId, revision | matchId |
+| POST | matches/abort | host | 中止本房当前对局 | matchId | ok |
+| POST | matches/claim | member | 确认取得本席控制权，旧控制失效 | matchId | controller |
+| POST | matches/view | member | 按访问者权限恢复个人视图 | matchId, controller? | matchId, roomId, gameId, version, game, window, me, players, status, canAct, data, results |
+| POST | matches/act | player | 提交局内动作，同命令 ID 幂等 | matchId, controller, commandId, window, action | commandId, window, finished |
+| POST | matches/receipt | player | 查询本人动作回执 | matchId, commandId | commandId, window, finished |
+| POST | saves/read | player | 读取本人当前游戏存档 | matchId, slot | revision, data, updated |
+| POST | saves/write | player | 按修订号写入本人存档 | matchId, controller, slot, revision, data | revision, data, updated |
+| POST | saves/list | player | 列出本游戏的存档槽 | matchId | slots |
+| POST | saves/delete | player | 按修订号删除本游戏的存档槽 | matchId, controller, slot, revision | ok |
+| POST | games/submit | member | 提交独立网页版本待审，要求 HTTPS 入口 | id, version, name, description, genre, driver, theme?, entry, sdk | id |
+| POST | games/upload | member | 提交静态客户端包，等待审核 | manifest, files | id |

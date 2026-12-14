@@ -1,0 +1,997 @@
+import { render } from 'preact'
+import { useState, useEffect, useRef } from 'preact/hooks'
+import { call, subscribe } from './api.js'
+import { Art } from './art.jsx'
+import { Play } from './play.jsx'
+import './app.css'
+
+function Icon({ i, size = 20 }) {
+  return (
+    <svg width={size} height={size} aria-hidden="true">
+      <use href={'/icons.svg#' + i} />
+    </svg>
+  )
+}
+const avatars = ['planet', 'sun', 'club', 'diamond', 'lightning', 'spade', 'leaf', 'heart']
+function Avatar({ p }) {
+  return (
+    <span class={'avatar a' + p.avatar}>
+      <Icon i={avatars[p.avatar]} size={23} />
+    </span>
+  )
+}
+function Person({ p, note, children }) {
+  return (
+    <div class="person">
+      <Avatar p={p} />
+      <div class="grow">
+        <b>{p.name}</b>
+        <small>{note ?? '@' + p.login}</small>
+      </div>
+      {children}
+    </div>
+  )
+}
+function Modal({ title, close, children }) {
+  const node = useRef()
+  useEffect(() => {
+    node.current.showModal()
+  }, [])
+  return (
+    <dialog
+      ref={node}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === node.current) close()
+      }}
+    >
+      <article>
+        <div class="line">
+          <h2>{title}</h2>
+          <button class="icon" aria-label="关闭" onClick={close}>
+            <Icon i="x" />
+          </button>
+        </div>
+        {children}
+      </article>
+    </dialog>
+  )
+}
+const read = (e) => {
+  e.preventDefault()
+  return Object.fromEntries(new FormData(e.currentTarget))
+}
+const count = (g) =>
+  (g.minPlayers === g.maxPlayers ? g.minPlayers : g.minPlayers + '–' + g.maxPlayers) + ' 人'
+const pick = (g) => ({ id: g.id, version: g.version })
+const go = (tab) => (location.hash = tab)
+const tabs = [
+  ['home', '游戏大厅', 'squares-four'],
+  ['room', '我的房间', 'armchair'],
+  ['friends', '好友', 'users-three'],
+  ['dev', '开发者', 'code'],
+]
+const joinGame = async (matchId) => {
+  const data = await call('matches/claim', { matchId })
+  if (data.controller) sessionStorage.setItem(matchId, data.controller)
+  location.assign('/play/' + matchId)
+}
+
+function App() {
+  const [data, setData] = useState(),
+    [tab, setTab] = useState(location.hash.slice(1) || 'home'),
+    [modal, setModal] = useState(null)
+  const [error, setError] = useState(''),
+    [toast, setToast] = useState(''),
+    [online, setOnline] = useState(false)
+  const request = useRef(0),
+    waiting = useRef(false),
+    afterAuth = useRef(),
+    toastTimer = useRef()
+  const me = data?.me,
+    r = data?.room
+  const roomId = r?.id,
+    guard = { roomId, revision: r?.revision }
+  const owner = r && me?.id === r.host
+  function note(text) {
+    setToast(text)
+    clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToast(''), 3500)
+  }
+  async function refresh() {
+    const n = ++request.current
+    try {
+      const state = await call('state')
+      if (n === request.current) setData(state)
+    } catch {
+      if (n === request.current) setError('连接失败，请检查网络后重试')
+    }
+  }
+  useEffect(() => {
+    const change = () => {
+      setTab(location.hash.slice(1) || 'home')
+      setModal(null)
+      setError('')
+      scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', change)
+    refresh()
+    return () => window.removeEventListener('hashchange', change)
+  }, [])
+  useEffect(() => {
+    if (me) return subscribe(refresh, setOnline)
+  }, [me?.id])
+  const open = (type, extra = {}) => {
+    setError('')
+    setModal({ type, ...extra })
+  }
+  function close() {
+    setModal(null)
+    setError('')
+    afterAuth.current = null
+    if (tab.startsWith('invite/')) go('home')
+  }
+  function protect(fn) {
+    if (!me) {
+      afterAuth.current = fn
+      open('login')
+    } else fn()
+  }
+  async function run(fn) {
+    if (waiting.current) return
+    waiting.current = true
+    setError('')
+    try {
+      await fn()
+    } catch (e) {
+      setError(e.message || '请求失败')
+      await refresh()
+    } finally {
+      waiting.current = false
+    }
+  }
+  const mutate = (op, body, done) =>
+    run(async () => {
+      const result = await call(op, body)
+      await refresh()
+      if (done) await done(result)
+    })
+  useEffect(() => {
+    if (!data || !tab.startsWith('invite/')) return
+    if (!me) {
+      open('login')
+      return
+    }
+    let stale = false
+    const token = tab.slice(7)
+    call('invites/preview', { token })
+      .then((info) => {
+        if (!stale) open('preview', { info, token })
+      })
+      .catch((e) => {
+        if (!stale) {
+          go('home')
+          note(e.message)
+        }
+      })
+    return () => {
+      stale = true
+    }
+  }, [tab, me?.id, !!data])
+  if (!data)
+    return (
+      <div class="load">{error ? <button onClick={refresh}>{error} · 重试</button> : '正在加载游戏库…'}</div>
+    )
+  function choose(g) {
+    if (!me) {
+      protect(() => open('create', { game: g }))
+      return
+    }
+    if (!r) {
+      open('create', { game: g })
+      return
+    }
+    if (!owner || r.matchId) {
+      go('room')
+      return
+    }
+    mutate('rooms/select', { ...guard, game: pick(g) }, () => {
+      setModal(null)
+      go('room')
+    })
+  }
+  function auth(e) {
+    const body = read(e),
+      kind = modal.type
+    run(async () => {
+      await call(kind, body)
+      const next = afterAuth.current
+      afterAuth.current = null
+      setModal(null)
+      await refresh()
+      if (next) next()
+    })
+  }
+  function logout(all) {
+    mutate('logout', { all }, () => {
+      setModal(null)
+      go('home')
+    })
+  }
+  const notices = data.invitations.length + data.friends.filter((f) => f.status === 'incoming').length
+  const common = { data, r, me, owner, guard, roomId, mutate, open, run, note, choose, protect }
+  const home = !me || !['room', 'friends', 'account', 'dev'].includes(tab)
+  return (
+    <>
+      <header class="top">
+        <div class="wrap bar">
+          <a class="logo" href="#home">
+            <span>
+              <Icon i="dice-five" size={30} />
+            </span>
+            南桌游社
+          </a>
+          <nav>
+            {tabs.map(([k, label, i]) => (
+              <button
+                class={tab === k ? 'current' : ''}
+                onClick={() => (k === 'home' ? go(k) : protect(() => go(k)))}
+              >
+                <Icon i={i} size={18} />
+                {label}
+                {k === 'friends' && notices > 0 && <em>{notices}</em>}
+              </button>
+            ))}
+          </nav>
+          {me ? (
+            <button class="user" onClick={() => go('account')}>
+              <Avatar p={me} />
+              <b>{me.name}</b>
+            </button>
+          ) : (
+            <button onClick={() => open('login')}>
+              <Icon i="user-circle" />
+              登录 / 注册
+            </button>
+          )}
+        </div>
+      </header>
+      <main class="wrap main">
+        {me && !online && <div class="alert">正在重新连接…</div>}
+        {error && !modal && (
+          <div role="alert" class="alert" onClick={() => setError('')}>
+            {error}
+          </div>
+        )}
+        {home ? (
+          <Home {...common} />
+        ) : tab === 'friends' ? (
+          <Friends {...common} />
+        ) : tab === 'account' ? (
+          <Account {...common} logout={logout} />
+        ) : tab === 'dev' ? (
+          <Developer {...common} />
+        ) : (
+          <Room {...common} />
+        )}
+      </main>
+      {modal && (
+        <Modal
+          close={close}
+          title={
+            {
+              login: '登录南桌游社',
+              register: '创建账号',
+              join: '加入房间',
+              create: '创建好友房',
+              preview: '收到好友房邀请',
+              invite: '邀请好友',
+              switch: '选择游戏',
+              confirm: '确认操作',
+            }[modal.type]
+          }
+        >
+          {['login', 'register'].includes(modal.type) && (
+            <form onSubmit={auth}>
+              {tab.startsWith('invite/') && <p>登录后将继续加入受邀房间。</p>}
+              <label>
+                账号
+                <input
+                  name="login"
+                  required
+                  autoComplete="username"
+                  pattern="[A-Za-z0-9_]{3,24}"
+                  placeholder="3 至 24 位字母、数字或下划线"
+                />
+              </label>
+              {modal.type === 'register' && (
+                <label>
+                  昵称
+                  <input required name="name" maxLength={18} placeholder="桌上的朋友会看到这个名字" />
+                </label>
+              )}
+              <label>
+                密码
+                <input
+                  type="password"
+                  required
+                  name="password"
+                  autoComplete={modal.type === 'login' ? 'current-password' : 'new-password'}
+                  minLength={8}
+                  maxLength={128}
+                  placeholder="至少 8 位"
+                />
+              </label>
+              <button class="primary">{modal.type === 'login' ? '登录' : '注册并登录'}</button>
+              <button
+                type="button"
+                class="plain"
+                onClick={() => open(modal.type === 'login' ? 'register' : 'login')}
+              >
+                {modal.type === 'login' ? '还没有账号？立即注册' : '已有账号？返回登录'}
+              </button>
+            </form>
+          )}
+          {modal.type === 'join' && (
+            <form
+              onSubmit={(e) =>
+                mutate('rooms/apply', read(e), () => {
+                  close()
+                  go('room')
+                  note('已向房主申请，批准后可在我的房间查看')
+                })
+              }
+            >
+              <label>
+                六位房号
+                <input name="code" required pattern="[0-9]{6}" inputMode="numeric" placeholder="请输入房号" />
+              </label>
+              <button class="primary">申请加入</button>
+            </form>
+          )}
+          {modal.type === 'create' && (
+            <form
+              onSubmit={(e) => {
+                const { game } = read(e)
+                const g = data.games.find((v) => v.id === game)
+                mutate('rooms/create', g ? { game: pick(g) } : {}, () => {
+                  close()
+                  go('room')
+                })
+              }}
+            >
+              <label>
+                选择游戏
+                <select name="game" value={modal.game?.id || ''}>
+                  <option value="">先等朋友，稍后选游戏</option>
+                  {data.games.map((g) => (
+                    <option value={g.id}>
+                      {g.name} · {count(g)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p>好友房仅限受邀或获得房主批准的玩家进入。</p>
+              <button class="primary">创建房间</button>
+            </form>
+          )}
+          {modal.type === 'switch' && (
+            <>
+              <p>更换游戏后需重新选座和准备。</p>
+              {data.games.map((g) => (
+                <button class="wide" onClick={() => choose(g)}>
+                  {g.name} · {count(g)}
+                </button>
+              ))}
+            </>
+          )}
+          {modal.type === 'confirm' && (
+            <>
+              <p>{modal.message}</p>
+              <button
+                class="primary wide"
+                onClick={() => {
+                  setModal(null)
+                  modal.action()
+                }}
+              >
+                确认
+              </button>
+            </>
+          )}
+          {modal.type === 'preview' && (
+            <>
+              <p>
+                {modal.info.sender} 邀请你加入 {modal.info.code} 号房，已有 {modal.info.count} 人。
+              </p>
+              <button
+                class="primary wide"
+                onClick={() =>
+                  mutate('invites/accept', { token: modal.token }, () => {
+                    setModal(null)
+                    go('room')
+                  })
+                }
+              >
+                进入房间
+              </button>
+            </>
+          )}
+          {modal.type === 'invite' && r && <Invite {...common} />}
+          {error && (
+            <div role="alert" class="alert">
+              {error}
+            </div>
+          )}
+          {toast && <p role="status">{toast}</p>}
+        </Modal>
+      )}
+      {toast && !modal && <output class="toast">{toast}</output>}
+    </>
+  )
+}
+function Home({ r, owner, data, open, protect, choose, run }) {
+  const [query, setQuery] = useState(''),
+    [players, setPlayers] = useState('')
+  const games = data.games.filter(
+    (g) =>
+      (!query || (g.name + g.genre).includes(query)) &&
+      (!players || (g.minPlayers <= players && g.maxPlayers >= players)),
+  )
+  return (
+    <>
+      <section class="hero">
+        <div class="artBox">
+          <Art kind="hero" />
+        </div>
+        <div class="intro">
+          <div class="eyebrow">
+            <i />
+            NAN TABLE CLUB
+          </div>
+          <h1>
+            {r ? (r.matchId ? '回到对局' : '房间 ' + r.code) : '今晚，开一桌'}
+            <span>。</span>
+          </h1>
+          <p>
+            {r
+              ? (r.game?.name || '尚未选择游戏') + ' · ' + r.members.length + ' 位成员'
+              : '和好友一起下棋、出牌，或是掷一把骰子。'}
+          </p>
+          <div class="actions">
+            {r ? (
+              <>
+                <button class="primary" onClick={() => go('room')}>
+                  <Icon i="door-open" />
+                  进入房间
+                </button>
+                {r.matchId ? (
+                  <button onClick={() => run(() => joinGame(r.matchId))}>继续游戏</button>
+                ) : (
+                  <button onClick={() => open('invite')}>邀请好友</button>
+                )}
+              </>
+            ) : (
+              <>
+                <button class="primary" onClick={() => protect(() => open('create'))}>
+                  <Icon i="plus" />
+                  创建房间
+                </button>
+                <button onClick={() => protect(() => open('join'))}>
+                  <Icon i="sign-in" />
+                  加入房间
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+      <div class="catalogTitle line">
+        <h2>游戏库</h2>
+        <div class="filters">
+          <label class="search">
+            <Icon i="magnifying-glass" size={18} />
+            <input placeholder="搜索游戏" value={query} onInput={(e) => setQuery(e.target.value.trim())} />
+          </label>
+          <select aria-label="游戏人数" value={players} onChange={(e) => setPlayers(e.target.value)}>
+            <option value="">全部人数</option>
+            {Array.from({ length: 12 }, (_, i) => (
+              <option value={i + 1}>{i + 1} 人</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div class="grid">
+        {games.map((g) => (
+          <button
+            class="game"
+            onClick={() =>
+              r && owner && !r.matchId
+                ? open('confirm', {
+                    message: '将房间游戏设为' + g.name + '，清空准备并重新选座？',
+                    action: () => choose(g),
+                  })
+                : choose(g)
+            }
+          >
+            <div class={'cover ' + (g.theme || 'cubes')}>
+              <Art kind={g.theme} />
+              <span class="badge">
+                <Icon i="users" size={16} />
+                {count(g)}
+              </span>
+            </div>
+            <div class="info">
+              <div class="line">
+                <h3>{g.name}</h3>
+                <Icon i="arrow-up-right" />
+              </div>
+              <small>
+                {g.genre}　·　{g.description}
+              </small>
+            </div>
+          </button>
+        ))}
+      </div>
+      {!games.length && <p class="empty">没有找到符合条件的游戏。请换个关键词或人数。</p>}
+    </>
+  )
+}
+
+function Room({ r, me, owner, roomId, guard, open, run, mutate }) {
+  if (!r)
+    return (
+      <section class="pane empty">
+        <h2>还没有加入房间</h2>
+        <p>如果已提交申请，请等房主确认后自动入房。</p>
+        <button class="primary" onClick={() => open('create')}>
+          创建房间
+        </button>{' '}
+        <button onClick={() => open('join')}>加入房间</button>
+      </section>
+    )
+  const self = r.members.find((p) => p.id === me.id)
+  const occupied = r.members.filter((p) => p.seat)
+  const ready = r.game && occupied.length >= r.game.minPlayers && occupied.every((p) => p.ready)
+  const confirm = (message, action) => open('confirm', { message, action })
+  return (
+    <div class="columns">
+      <div class="stack">
+        <section class="pane">
+          <div class="line">
+            <div>
+              <small>好友房 · {r.members.length} / 12 人</small>
+              <h2>房间 {r.code}</h2>
+            </div>
+            <button onClick={() => open('invite')}>
+              <Icon i="user-plus" />
+              邀请好友
+            </button>
+          </div>
+          {r.requests.map((p) => (
+            <Person p={p} note="申请加入房间">
+              <button onClick={() => mutate('rooms/review', { roomId, userId: p.id, allow: true })}>
+                同意
+              </button>
+              <button onClick={() => mutate('rooms/review', { roomId, userId: p.id, allow: false })}>
+                拒绝
+              </button>
+            </Person>
+          ))}
+          <div class="line selection">
+            <div>
+              <h3>{r.game?.name ?? '等待房主选择游戏'}</h3>
+              <small>
+                {r.game ? count(r.game) + ' · ' + r.game.description : '选定游戏后，成员可以自由选座。'}
+              </small>
+            </div>
+            {owner && !r.matchId && (
+              <button onClick={() => open('switch')}>{r.game ? '更换游戏' : '选择游戏'}</button>
+            )}
+          </div>
+          {r.game && (
+            <div class="seats">
+              {Array.from({ length: r.game.maxPlayers }, (_, i) => {
+                const p = occupied.find((x) => x.seat === i + 1)
+                return p ? (
+                  <div class={'seat ' + (p.id === me.id ? 'mine' : '')}>
+                    <Avatar p={p} />
+                    <b>{p.name}</b>
+                    <small>
+                      {i + 1} 号 · {r.matchId ? '对局中' : p.ready ? '已准备' : '未准备'}
+                    </small>
+                  </div>
+                ) : (
+                  <button
+                    disabled={!!r.matchId}
+                    onClick={() => mutate('rooms/seat', { ...guard, seat: i + 1 })}
+                    class="seat"
+                  >
+                    <Icon i="armchair" size={28} />
+                    {i + 1} 号位
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {r.matchId ? (
+            <div class="actions">
+              <button class="primary" onClick={() => run(() => joinGame(r.matchId))}>
+                {self.seat ? '进入对局' : '进入观战'}
+              </button>
+              {owner && (
+                <button
+                  onClick={() =>
+                    confirm('中止本局？所有玩家将回到等待室，本局不计分。', () =>
+                      mutate('matches/abort', { matchId: r.matchId }),
+                    )
+                  }
+                >
+                  中止本局
+                </button>
+              )}
+            </div>
+          ) : (
+            r.game && (
+              <div class="actions">
+                {self.seat ? (
+                  <>
+                    <button
+                      class={self.ready ? '' : 'primary'}
+                      onClick={() => mutate('rooms/ready', { ...guard, ready: !self.ready })}
+                    >
+                      {self.ready ? '取消准备' : '准备'}
+                    </button>
+                    <button onClick={() => mutate('rooms/seat', { ...guard, seat: null })}>转为旁观</button>
+                  </>
+                ) : (
+                  <small>当前旁观，选择空位即可入座</small>
+                )}
+                {owner && (
+                  <button
+                    disabled={!ready}
+                    class="primary"
+                    onClick={() => mutate('rooms/start', guard, ({ matchId }) => joinGame(matchId))}
+                  >
+                    开始游戏
+                  </button>
+                )}
+              </div>
+            )
+          )}
+          {r.game && !r.matchId && <small>至少 {r.game.minPlayers} 人入座，所有玩家准备后由房主开始。</small>}
+          {r.game?.entry && (
+            <p>第三方游戏由 {new URL(r.game.entry).host} 提供，会收到你的局内身份及个人视图。</p>
+          )}
+        </section>
+        <section class="pane">
+          <h3>房间成员</h3>
+          {r.members.map((p) => (
+            <Person
+              p={p}
+              note={[
+                p.id === r.host ? '房主' : '成员',
+                p.online ? '在线' : '离线',
+                p.seat ? p.seat + ' 号位' : '旁观',
+              ].join(' · ')}
+            >
+              {owner && p.id !== me.id && (
+                <button
+                  onClick={() =>
+                    confirm('转让房主给 ' + p.name + '？', () =>
+                      mutate('rooms/transfer', { ...guard, userId: p.id }),
+                    )
+                  }
+                >
+                  转让房主
+                </button>
+              )}
+            </Person>
+          ))}
+          <div class="actions">
+            {(!r.matchId || !self.seat) && (
+              <button
+                onClick={() =>
+                  confirm('确定离开当前房间？', () => mutate('rooms/leave', guard, () => go('home')))
+                }
+              >
+                离开房间
+              </button>
+            )}
+            {owner && !r.matchId && (
+              <button
+                onClick={() =>
+                  confirm('确定为所有成员解散当前房间？', () =>
+                    mutate('rooms/close', guard, () => go('home')),
+                  )
+                }
+              >
+                解散房间
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
+      <section class="pane chat">
+        <h3>房间聊天</h3>
+        <div class="feed">
+          {r.messages.length ? (
+            r.messages.map((msg) => (
+              <div>
+                <small>{r.members.find((p) => p.id === msg.uid)?.name ?? '已离开的成员'}</small>
+                <div>{msg.text}</div>
+              </div>
+            ))
+          ) : (
+            <p>和桌友打个招呼吧。</p>
+          )}
+        </div>
+        <form
+          class="inline"
+          onSubmit={(e) => {
+            const input = e.currentTarget
+            mutate('rooms/chat', { roomId, ...read(e) }, () => input.reset())
+          }}
+        >
+          <input placeholder="发消息" name="text" maxLength={180} required />
+          <button class="primary" aria-label="发送">
+            <Icon i="paper-plane-right" />
+          </button>
+        </form>
+      </section>
+    </div>
+  )
+}
+function Invite({ data, r, roomId, mutate, note }) {
+  const [link, setLink] = useState('')
+  return (
+    <div class="stack">
+      <p>此链接 30 分钟内有效，最多邀请 6 人。</p>
+      <button
+        onClick={() =>
+          mutate('rooms/invite', { roomId, uses: 6 }, (i) => setLink(location.origin + '/#invite/' + i.token))
+        }
+      >
+        <Icon i="link-simple" />
+        生成邀请链接
+      </button>
+      {link && (
+        <div class="inline">
+          <input readOnly value={link} onFocus={(e) => e.target.select()} />
+          <button
+            onClick={() =>
+              navigator.clipboard
+                .writeText(link)
+                .then(() => note('已复制'))
+                .catch(() => note('请手动复制链接'))
+            }
+          >
+            复制
+          </button>
+        </div>
+      )}
+      {data.friends
+        .filter((p) => p.status === 'accepted' && !r.members.some((m) => m.id === p.id))
+        .map((p) => (
+          <Person p={p}>
+            <button
+              onClick={() => mutate('rooms/invite', { roomId, target: p.id }, () => note('邀请已发送'))}
+            >
+              邀请
+            </button>
+          </Person>
+        ))}
+      {r.invites.map((i) => (
+        <div class="line">
+          <small>
+            {i.target ? '定向邀请' : '链接邀请'} · 剩余 {i.remaining} 次 ·{' '}
+            {new Date(i.expires).toLocaleTimeString()} 失效
+          </small>
+          <button onClick={() => mutate('invites/revoke', { inviteId: i.id }, () => setLink(''))}>
+            撤销
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+function Friends({ data, mutate, note, roomId }) {
+  return (
+    <div class="columns">
+      <section class="pane">
+        <h2>好友与邀请</h2>
+        {data.invitations.map((i) => (
+          <div class="person">
+            <span class="grow">
+              {i.sender} 邀你进入 {i.code}
+            </span>
+            <button
+              class="primary"
+              onClick={() => mutate('invites/accept', { inviteId: i.id }, () => go('room'))}
+            >
+              接受
+            </button>
+            <button onClick={() => mutate('invites/revoke', { inviteId: i.id })}>拒绝</button>
+          </div>
+        ))}
+        {data.friends.map((p) => (
+          <Person
+            p={p}
+            note={
+              '@' +
+              p.login +
+              ' · ' +
+              { incoming: '好友申请', accepted: p.online ? '在线' : '离线', outgoing: '等待确认' }[p.status]
+            }
+          >
+            {p.status === 'incoming' && (
+              <button onClick={() => mutate('friends/accept', { userId: p.id })}>同意</button>
+            )}
+            {p.status === 'accepted' && roomId && (
+              <button onClick={() => mutate('rooms/invite', { roomId, target: p.id }, () => note('已邀请'))}>
+                邀请
+              </button>
+            )}
+            <button onClick={() => mutate('friends/remove', { userId: p.id })}>
+              {p.status === 'accepted' ? '移除' : p.status === 'incoming' ? '拒绝' : '撤回'}
+            </button>
+          </Person>
+        ))}
+        {!data.friends.length && !data.invitations.length && <p>添加好友后，就能直接邀请对方加入好友房。</p>}
+      </section>
+      <form class="pane" onSubmit={(e) => mutate('friends/request', read(e), () => note('已发送好友申请'))}>
+        <h3>添加好友</h3>
+        <input required name="login" placeholder="输入对方的登录账号" />
+        <button class="primary">发送申请</button>
+      </form>
+    </div>
+  )
+}
+function Account({ data, me, note, mutate, logout }) {
+  const [avatar, setAvatar] = useState(me.avatar)
+  return (
+    <div class="columns">
+      <section class="pane">
+        <h2>最近对局</h2>
+        {!data.history.length && <p>完成对局后，这里会显示你的记录。</p>}
+        {data.history.map((m) => (
+          <div class="person">
+            <div class="grow">
+              <b>{data.games.find((g) => g.id === m.game)?.name ?? m.game}</b>
+              <small>
+                {new Date(m.ended).toLocaleString()} · {m.seat} 号位
+              </small>
+            </div>
+            {m.score === null ? '已中止' : m.score + ' 分'}
+          </div>
+        ))}
+      </section>
+      <form
+        class="pane"
+        onSubmit={(e) => mutate('profile', { ...read(e), avatar }, () => note('资料已更新'))}
+      >
+        <Person p={{ ...me, avatar }} />
+        <label>
+          昵称
+          <input name="name" defaultValue={me.name} maxLength={18} required />
+        </label>
+        <div class="actions">
+          {avatars.map((a, i) => (
+            <button
+              type="button"
+              class={'icon ' + (avatar === i ? 'selected' : '')}
+              aria-label={a}
+              onClick={() => setAvatar(i)}
+            >
+              <Avatar p={{ avatar: i }} />
+            </button>
+          ))}
+        </div>
+        <button class="primary">保存资料</button>
+        <button type="button" onClick={() => logout(false)}>
+          退出登录
+        </button>
+        <button type="button" class="plain" onClick={() => logout(true)}>
+          退出所有设备
+        </button>
+      </form>
+    </div>
+  )
+}
+function Developer({ data, mutate, note }) {
+  const [upload, setUpload] = useState(false)
+  const [templates, setTemplates] = useState([])
+  useEffect(() => {
+    fetch('/.well-known/nan-platform.json')
+      .then((r) => r.json())
+      .then((d) => setTemplates(d.drivers.map((t) => t.id)))
+      .catch(() => note('公共规则暂不可用'))
+  }, [])
+  async function submit(e) {
+    const input = read(e)
+    if (!upload) return mutate('games/submit', { ...input, sdk: 1 }, () => note('已提交审核'))
+    const selected = [...e.currentTarget.elements.files.files]
+    delete input.files
+    if (selected.reduce((sum, f) => sum + f.size, 0) > 490000) return note('请选择小于 490 KB 的静态文件')
+    const files = Object.fromEntries(await Promise.all(selected.map(async (f) => [f.name, await f.text()])))
+    if (
+      !files['index.html'] ||
+      !files['client.js'] ||
+      selected.some((f) => !['index.html', 'client.js', 'game.css'].includes(f.name))
+    )
+      return note('请同时选择 index.html 和 client.js，可选 game.css')
+    mutate('games/upload', { manifest: { ...input, sdk: 1 }, files }, () => note('已提交静态包，等待审核'))
+  }
+  return (
+    <div class="columns">
+      <section class="pane">
+        <h2>游戏接入</h2>
+        <p>
+          提交独立部署的 HTTPS 游戏页面。页面需要允许平台嵌入，使用浏览器 SDK
+          获取局内视图和提交操作。自定义规则在独立游戏工程构建签名，由平台维护者审核安装。
+        </p>
+        <div class="actions">
+          <a class="button" href="/openapi.json" target="_blank" rel="noreferrer">
+            OpenAPI
+          </a>
+          <a class="button" href="/sdk/client.js" download>
+            下载 SDK
+          </a>
+          <a class="button" href="/integration.md" target="_blank" rel="noreferrer">
+            接入文档
+          </a>
+          <a class="button" href="/boundaries.md" target="_blank" rel="noreferrer">
+            工程边界
+          </a>
+        </div>
+        <h3>我的提交</h3>
+        {data.applications.map((a) => (
+          <div class="line">
+            <b>
+              {a.manifest.name} · {a.manifest.version}
+            </b>
+            <small>{{ pending: '待审核', approved: '已通过', rejected: '已拒绝' }[a.status]}</small>
+          </div>
+        ))}
+        {!data.applications.length && <small>暂无提交</small>}
+      </section>
+      <form class="pane" onSubmit={submit}>
+        <h3>登记游戏版本</h3>
+        <div class="actions">
+          <button type="button" class={!upload ? 'primary' : ''} onClick={() => setUpload(false)}>
+            外部网址
+          </button>
+          <button type="button" class={upload ? 'primary' : ''} onClick={() => setUpload(true)}>
+            静态包
+          </button>
+        </div>
+        {Object.entries({
+          id: '游戏标识，如 my-table',
+          version: '版本号，如 1.0.0',
+          name: '游戏名称',
+          genre: '分类',
+          description: '简介',
+        }).map(([name, title]) => (
+          <input name={name} required placeholder={title} aria-label={title} />
+        ))}
+        {upload ? (
+          <label>
+            index.html、client.js 和可选 game.css
+            <input type="file" name="files" multiple required accept=".js,.html,.css" />
+          </label>
+        ) : (
+          <input required name="entry" type="url" placeholder="HTTPS 游戏入口" />
+        )}
+        <select name="driver" aria-label="已安装规则" required>
+          {templates.map((d) => (
+            <option value={d}>{d}</option>
+          ))}
+        </select>
+        <button class="primary">提交审核</button>
+      </form>
+    </div>
+  )
+}
+
+const matchId = location.pathname.split('/play/')[1]
+render(matchId ? <Play matchId={matchId} /> : <App />, document.getElementById('app'))

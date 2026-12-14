@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,39}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 24,
+      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 140,
+      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+    },
+    "genre": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12,
+      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+    },
+    "driver": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,39}$"
+    },
+    "theme": {
+      "type": "string",
+      "enum": [
+        "cubes",
+        "stones",
+        "cards"
+      ]
+    },
+    "entry": {
+      "type": "string",
+      "maxLength": 500,
+      "format": "uri"
+    },
+    "sdk": {
+      "type": "number",
+      "const": 1
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "name",
+    "description",
+    "genre",
+    "driver",
+    "sdk"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,381 @@
+import { resourceView, sendResource, route as resourceRoute, immutable } from '../sdk/resource-pack.mjs'
+import { createServer } from 'node:http'
+import { readFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { WebSocketServer } from 'ws'
+import { ZodError } from 'zod'
+import { root, openStore } from './db.js'
+import { api } from './schema.js'
+import { signIn, ensure, Problem, principal, sessionKey, duration } from './security.js'
+import { dispatch, sweep } from './lobby.js'
+import { templates } from './catalog.js'
+import { createRuntime } from './runtime.js'
+
+const mime = {
+  html: 'text/html',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  ts: 'text/plain',
+  css: 'text/css',
+  json: 'application/json',
+  md: 'text/plain',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+}
+const json = (res, code, body) => {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(body))
+}
+function asset(res, path) {
+  const file = join(root, path)
+  if (!existsSync(file)) return json(res, 404, { error: { code: 'NOT_FOUND', message: '资源不存在' } })
+  res.writeHead(200, { 'Content-Type': mime[path.split('.').pop()] + '; charset=utf-8' })
+  res.end(readFileSync(file))
+}
+async function readBody(req, limitBytes) {
+  ensure(
+    req.headers['content-type']?.split(';')[0] === 'application/json',
+    'JSON_REQUIRED',
+    '需要 JSON 请求',
+    415,
+  )
+  const chunks = []
+  let size = 0
+  for await (const part of req) {
+    size += part.length
+    ensure(size <= limitBytes, 'TOO_LARGE', '请求体过大', 413)
+    chunks.push(part)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString())
+  } catch {
+    throw new Problem(400, 'BAD_JSON', 'JSON 格式错误')
+  }
+}
+function fail(res, e) {
+  if (e instanceof ZodError)
+    return json(res, 400, {
+      error: { code: 'INVALID', message: '请检查输入格式', fields: e.issues.map((i) => i.path.join('.')) },
+    })
+  if (e instanceof Problem) return json(res, e.status, { error: { code: e.code, message: e.message } })
+  console.error(
+    e.name,
+    e.code ?? 'INTERNAL',
+    e.stack
+      ?.split('\n')
+      .filter((s) => s.startsWith('    at '))
+      .slice(0, 4),
+  )
+  json(res, 500, { error: { code: 'INTERNAL', message: '服务暂时不可用' } })
+}
+export function platform({
+  path,
+  runtime,
+  port = 4310,
+  gamePort = 4311,
+  origin = 'http://127.0.0.1:' + port,
+  gameOrigin = 'http://localhost:' + gamePort,
+} = {}) {
+  const db = openStore(path)
+  const transact = createRuntime(db, runtime)
+  const discovery = JSON.parse(readFileSync(join(root, 'docs/discovery.json'), 'utf8'))
+  const url = new URL(origin),
+    front = new URL(gameOrigin)
+  if (
+    url.origin !== origin ||
+    front.origin !== gameOrigin ||
+    url.hostname === front.hostname ||
+    url.hostname.endsWith('.' + front.hostname)
+  )
+    throw Error('Separate canonical site and game hosts required')
+  for (const u of [url, front])
+    if (
+      u.protocol !== 'https:' &&
+      !(u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname))
+    )
+      throw Error('HTTPS required')
+  const cookie = (value, ttl) =>
+    'nan_session=' +
+    value +
+    '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' +
+    ttl +
+    (url.protocol === 'https:' ? '; Secure' : '')
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 512, perMessageDeflate: false })
+  const clients = new Map()
+  const online = (u) => !!clients.get(u)?.size
+  const batch = () => {
+    const users = new Set()
+    return {
+      user: (id) => users.add(id),
+      room: (id) => db.all('SELECT uid FROM members WHERE room=?', id).forEach((p) => users.add(p.uid)),
+      related(u) {
+        users.add(u)
+        const m = db.one('SELECT room FROM members WHERE uid=?', u)
+        if (m) this.room(m.room)
+        for (const f of db.all('SELECT sender,recipient FROM friends WHERE sender=? OR recipient=?', u, u))
+          users.add(f.sender === u ? f.recipient : f.sender)
+      },
+      flush() {
+        for (const id of users)
+          for (const s of clients.get(id) ?? []) {
+            if (!principal(db, s.key)) s.close(4001, 'signed out')
+            else if (s.bufferedAmount > 16384) s.terminate()
+            else if (s.readyState === 1) s.send('{"type":"sync"}')
+          }
+      },
+    }
+  }
+  const counts = new Map()
+  function limit(key, n) {
+    const item = counts.get(key)
+    if (!item || Date.now() >= item.until) counts.set(key, { n: 1, until: Date.now() + 60000 })
+    else ensure(++item.n <= n, 'RATE_LIMIT', '操作过于频繁，请稍后再试', 429)
+  }
+  async function route(req, res) {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    ensure(req.headers.host === url.host, 'HOST', '请使用配置的大厅地址', 403)
+    const pathname = new URL(req.url, origin).pathname
+    const isPlay = /^\/play\/[a-f0-9-]{36}$/.test(pathname)
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; connect-src 'self' ${origin.replace(/^http/, 'ws')}; frame-src ${isPlay ? gameOrigin + ' ' + front.protocol + '//*.' + front.host + ' https:' : "'none'"}`,
+    )
+    if (pathname === '/' || isPlay) return asset(res, 'web/index.html')
+    if (['/app.js', '/app.css', '/icons.svg'].includes(pathname)) return asset(res, 'dist' + pathname)
+    if (pathname === '/openapi.json') {
+      const spec = JSON.parse(readFileSync(join(root, 'docs/openapi.json'), 'utf8'))
+      for (const t of templates(db)) {
+        spec.components.schemas['View_' + t.id] = t.view
+        spec.components.schemas['Action_' + t.id] = t.action
+      }
+      return json(res, 200, spec)
+    }
+    if (['/sdk/resources.js', '/sdk/resources.d.ts', '/sdk/resource-pack.mjs'].includes(pathname))
+      return asset(res, pathname.slice(1))
+    if (['/resources.md', '/resources.schema.json'].includes(pathname)) return asset(res, 'docs' + pathname)
+    if (pathname === '/sdk/driver.d.ts') return asset(res, 'sdk/driver.d.ts')
+    if (pathname === '/boundaries.md') return asset(res, 'docs/boundaries.md')
+    if (pathname === '/release.schema.json') return asset(res, 'docs/release.schema.json')
+    const contract = pathname.match(/^\/contracts\/([a-z][a-z0-9-]{1,39})\/(\d+\.\d+\.\d+)\.json$/)
+    if (contract) {
+      const row = db.one('SELECT contract FROM engines WHERE game=? AND version=?', contract[1], contract[2])
+      ensure(row, 'RELEASE_UNAVAILABLE', '未安装该版本', 404)
+      return json(res, 200, JSON.parse(row.contract))
+    }
+    if (pathname === '/integration.md') return asset(res, 'docs/integration.md')
+    if (pathname === '/sdk/client.js') return asset(res, 'sdk/client.js')
+    if (pathname === '/sdk/client.d.ts') return asset(res, 'sdk/client.d.ts')
+    if (pathname === '/game.schema.json') return asset(res, 'docs/game.schema.json')
+    if (pathname === '/.well-known/nan-platform.json')
+      return json(res, 200, {
+        ...discovery,
+        drivers: templates(db).map(({ id, min, max }) => ({
+          id,
+          minPlayers: min,
+          maxPlayers: max,
+          action: '/openapi.json#/components/schemas/Action_' + id,
+          view: '/openapi.json#/components/schemas/View_' + id,
+        })),
+      })
+    if (pathname === '/health') return json(res, 200, { ok: db.one('SELECT 1 n').n === 1, api: 'v1' })
+    if (pathname === '/config.json') return json(res, 200, { gameOrigin })
+    const op = pathname.startsWith('/api/v1/') ? pathname.slice(8) : ''
+    const spec = Object.hasOwn(api, op) ? api[op] : null
+    ensure(spec, 'NOT_FOUND', '接口不存在', 404)
+    ensure(req.method === spec.method, 'METHOD', '请求方法错误', 405)
+    const key = sessionKey(req.headers.cookie)
+    const ip = req.socket.remoteAddress
+    const mutation = req.method === 'POST'
+    if (mutation) ensure(req.headers.origin === origin, 'BAD_ORIGIN', '页面来源不匹配', 403)
+    if (!['public', 'optional'].includes(spec.access))
+      ensure(principal(db, key), 'UNAUTHORIZED', '请先登录', 401)
+    limit('network:' + ip, 6000)
+    if (['login', 'register'].includes(op)) limit('auth:' + ip, 30)
+    if (op === 'games/upload') {
+      ensure(principal(db, key), 'UNAUTHORIZED', '请先登录', 401)
+      limit('upload:' + ip, 12)
+    }
+    const b = spec.input.parse(mutation ? await readBody(req, op === 'games/upload' ? 524288 : 32768) : {})
+    const user = principal(db, key)
+    let notify = batch()
+    if (spec.access === 'public') {
+      const token = await signIn(db, op, b)
+      if (user) {
+        db.run('DELETE FROM sessions WHERE digest=?', key)
+        notify.user(user)
+        notify.flush()
+      }
+      res.setHeader('Set-Cookie', cookie(token, duration))
+      return json(res, 200, { ok: true })
+    }
+    ensure(user || spec.access === 'optional', 'UNAUTHORIZED', '请先登录', 401)
+    if (user) {
+      limit('user:' + user, 1200)
+      if (['rooms/chat', 'rooms/apply', 'rooms/invite', 'friends/request', 'games/submit'].includes(op))
+        limit(op + user, 30)
+    }
+    const result = await transact((compute) => {
+      ensure(!user || principal(db, key) === user, 'UNAUTHORIZED', '请先登录', 401)
+      notify = batch()
+      const out = dispatch({ db, op, b, user, key, online, notify, compute, now: Date.now() })
+      const checked = spec.output.safeParse(out)
+      if (!checked.success)
+        throw Error('Response mismatch ' + op + ' ' + checked.error.issues.map((i) => i.path.join('.')))
+      return checked.data
+    })
+    if (op === 'logout') res.setHeader('Set-Cookie', cookie('', 0))
+    notify.flush()
+    json(res, 200, result)
+  }
+  const site = createServer((req, res) => route(req, res).catch((e) => fail(res, e)))
+  site.on('upgrade', (req, socket, head) => {
+    const key = sessionKey(req.headers.cookie)
+    const user = principal(db, key)
+    if (
+      req.url !== '/api/v1/live' ||
+      req.headers.origin !== origin ||
+      req.headers.host !== url.host ||
+      !user ||
+      clients.get(user)?.size >= 10
+    )
+      return socket.destroy()
+    sockets.handleUpgrade(req, socket, head, (ws) => {
+      ws.key = key
+      ws.alive = true
+      const first = !online(user)
+      if (first) clients.set(user, new Set())
+      clients.get(user).add(ws)
+      db.run('UPDATE members SET seen=? WHERE uid=?', Date.now(), user)
+      ws.on('error', () => ws.terminate())
+      ws.on('message', () => ws.close(1008))
+      ws.on('pong', () => {
+        ws.alive = true
+      })
+      ws.on('close', () => {
+        clients.get(user)?.delete(ws)
+        if (!online(user)) {
+          clients.delete(user)
+          if (!closing) {
+            db.run('UPDATE members SET seen=? WHERE uid=?', Date.now(), user)
+            const n = batch()
+            n.related(user)
+            n.flush()
+          }
+        }
+      })
+      const n = batch()
+      if (first) n.related(user)
+      else n.user(user)
+      n.flush()
+    })
+  })
+  const games = createServer((req, res) => {
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'self'; frame-ancestors ${origin}; object-src 'none'; base-uri 'none'; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'`,
+    )
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Cache-Control', 'no-store')
+    const host = req.headers.host ?? ''
+    const sub = host.endsWith('.' + front.host) ? host.slice(0, -front.host.length - 1) : ''
+    const site =
+      front.hostname === 'localhost' ? sub.match(/^([a-f0-9]{32})\.game-([a-z][a-z0-9-]{1,39})$/) : null
+    const bundle = site ? site[1] : sub
+    if (host !== front.host && !/^[a-f0-9]{32}$/.test(bundle)) return res.writeHead(403).end()
+    const resource = resourceRoute.exec(req.url)
+    if (resource && !bundle) {
+      const [, id, key] = resource
+      const obj = db.one('SELECT bytes FROM resource_objects WHERE game=? AND name=?', id, key)
+      if (!obj || !db.resourceRoot) return res.writeHead(404).end()
+      return void sendResource(req, res, join(db.resourceRoot, id), key, obj.bytes)
+    }
+    if (bundle) {
+      const row = db.one(
+        'SELECT b.files,b.game,p.manifest AS pack FROM bundles b LEFT JOIN resource_packs p ON p.bundle=b.id WHERE b.id=?',
+        bundle,
+      )
+      if (!row || (site && (!row.pack || site[2] !== row.game))) return res.writeHead(404).end()
+      const name = req.url.slice(1)
+      const files = JSON.parse(row.files)
+      if (row.pack) {
+        const media = resourceView(row.game, JSON.parse(row.pack), gameOrigin)
+        const src = "'self' " + media.prefix
+        res.setHeader(
+          'Content-Security-Policy',
+          res.getHeader('Content-Security-Policy') +
+            '; img-src ' +
+            src +
+            '; media-src ' +
+            src +
+            '; font-src ' +
+            src,
+        )
+        if (name === 'index.html') files[name] = media.html(files[name])
+        if (name === 'game.css' && files[name]) files[name] = media.expand(files[name])
+        if (name === 'config.js') {
+          res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': immutable })
+          return res.end(media.module + 'export default ' + JSON.stringify(origin))
+        }
+      }
+      if (name === 'sdk/resources.js') return asset(res, 'sdk/resources.js')
+      if (Object.hasOwn(files, name)) {
+        res.writeHead(200, { 'Content-Type': mime[name.split('.').pop()] + '; charset=utf-8' })
+        return res.end(files[name])
+      }
+      if (!['/sdk/client.js', '/config.js'].includes(req.url)) return res.writeHead(404).end()
+    }
+    if (req.url === '/sdk/client.js') return asset(res, 'sdk/client.js')
+    if (req.url === '/config.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript' })
+      return res.end('export default ' + JSON.stringify(origin))
+    }
+    res.writeHead(404).end()
+  })
+  let closing = false
+  const timer = setInterval(() => {
+    for (const socket of sockets.clients) {
+      if (!socket.alive || !principal(db, socket.key)) socket.terminate()
+      else {
+        socket.alive = false
+        socket.ping()
+      }
+    }
+    for (const [k, item] of counts) if (Date.now() >= item.until) counts.delete(k)
+    const notify = batch()
+    db.transaction(() => sweep({ db, online, notify, now: Date.now() }))
+    notify.flush()
+  }, 15000).unref()
+  function listen(server, p) {
+    return new Promise((done, fail) => {
+      server.once('error', fail)
+      server.listen(p, '127.0.0.1', done)
+    })
+  }
+  return {
+    db,
+    origin,
+    gameOrigin,
+    async start() {
+      await listen(site, port)
+      await listen(games, gamePort)
+    },
+    async close() {
+      closing = true
+      clearInterval(timer)
+      for (const s of sockets.clients) s.terminate()
+      await Promise.all(
+        [site, games].map(
+          (s) =>
+            new Promise((done) => {
+              s.close(done)
+              s.closeAllConnections()
+            }),
+        ),
+      )
+      db.db.close()
+    },
+  }
+}

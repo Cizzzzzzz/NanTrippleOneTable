@@ -1,0 +1,9 @@
+{
+  "id":"single-roll",
+  "version":"1.0.0",
+  "sdk":1,
+  "name":"星辰骰",
+  "description":"掷一次二十面骰，记录上一次结果。",
+  "genre":"跑团工具",
+  "driver":"dice-v1"
+}

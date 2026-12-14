@@ -1,0 +1,32 @@
+{
+  "name": "nantrippleone",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.13.0"
+  },
+  "scripts": {
+    "prestart": "npm run build && npm run contracts",
+    "start": "node server/start.js",
+    "test": "node tools/contracts.js --check && node --test --test-concurrency=1 tests/*.test.js",
+    "test:core": "node tools/contracts.js --check && node --test tests/isolation.test.js tests/resources.test.js",
+    "test:resources": "node tests/resource-browser.js",
+    "contracts": "node tools/contracts.js",
+    "samples": "node tools/samples.js",
+    "platform": "node tools/admin.js",
+    "build": "node tools/build.js"
+  },
+  "dependencies": {
+    "@phosphor-icons/core": "2.1.1",
+    "preact": "11.3.0",
+    "ws": "8.23.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/cli": "0.1.26",
+    "esbuild": "0.28.2",
+    "playwright": "1.66.0",
+    "prettier": "3.10.2"
+  }
+}

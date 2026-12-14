@@ -1,0 +1,49 @@
+# 一起做桌游
+
+**[查看大家在做的游戏](https://github.com/infinityyf/NanTrippleOneTable/issues?q=is%3Aissue+is%3Aopen+%22%5B%E6%B8%B8%E6%88%8F%5D%22) · [提出游戏或认领任务](https://github.com/infinityyf/NanTrippleOneTable/issues/new?template=game.md) · [游戏接入工具包](.agents/skills/nan-tabletop-integration/SKILL.md)**
+
+想参与已有游戏，可以在对应的 Issue 留言，说明愿意负责的一件事和验收方式。例如「我来检查手机横屏，交付两种尺寸的截图和可复现的问题清单」。项目负责人会提供游戏仓库或测试入口。有现成讨论时直接回复即可。
+
+| 我想做什么 | 在哪里协作 | 怎么交付 |
+| --- | --- | --- |
+| 增加一款游戏 | 在此登记，由维护者核对并确认唯一 ID，游戏负责人建立独立仓库 | 在原 Issue 更新试玩进度，向维护者交付版本包 |
+| 补玩法、界面、美术或音效 | 对应游戏仓库 | 向该仓库提交 PR，素材附来源和授权范围 |
+| 试玩、提建议、补教程 | 对应游戏的 Issue | 给出版本、设备、步骤、预期和实际表现，截图遮住个人信息 |
+| 改平台、SDK 或接入文档 | 本仓库 | 先说明影响范围，单独提 PR 并附测试结果 |
+
+平台和每款游戏独立维护。参与游戏无需大厅仓库写权限、管理员账号、数据库或发布私钥。平台仓库不接收整款游戏的源码、构建目录和素材包。不要在公开 Issue 或 PR 上传登录凭据、邀请链接、签名私钥、真实玩家数据或未授权素材。
+
+## 从第一个可玩的回合开始
+
+使用 Node.js 24.13 或更新的 24.x 版本和 npm。下面用 `my-table` 演示，请把目录名和 ID 换成确认过的值。ID 长度为 2 至 40 个字符，以小写英文字母开头，可使用小写英文字母、数字和连字符。目标目录必须尚不存在。
+
+```sh
+git clone --depth 1 https://github.com/infinityyf/NanTrippleOneTable.git
+cd NanTrippleOneTable
+node .agents/skills/nan-tabletop-integration/scripts/new-game.mjs ../my-table my-table
+cd ../my-table
+npm ci
+npm test
+npm run build
+node scripts/check.mjs . my-table release
+npm start
+```
+
+打开终端显示的本机地址，切换席位和观众，试着完成一局计分。停止时按 Ctrl+C。新工程和平台目录并列，自带锁文件、SDK、规则、测试及打包脚本。只把新工程放进自己的游戏仓库。也可单独分发整个 [nan-tabletop-integration 目录](.agents/skills/nan-tabletop-integration)，保留其中的隐藏文件，用同一脚本初始化。使用 Codex 时可把它作为 `$nan-tabletop-integration` 使用。
+
+1. 在 `game.json` 描述游戏，在 `rules.js` 实现初始化、合法动作、每席视图和结算。给 `rules.test.js` 增加完整对局和非法动作测试。
+2. 在 `ui.js` 和 `game.css` 实现桌面。通过 SDK 的 `view.me` 和 `view.players` 读取身份，按 `id` 匹配玩家，`seat` 表示席位，`avatar` 可以为 0。检查旁观、断线恢复和返回房间。
+3. 按[资源规范](docs/resources.md)分配 `resources/boot`、`play`、`detail` 和 `original`，只放可公开分发的文件。记录首次打开、重复进入和换版后的下载情况。
+4. 运行测试、构建和上述检查命令。记录输出的版本和 SHA-256。本地切席只能验证单机行为。联机验收使用获授权的隔离实例，检查多人邀请、私密信息、重连、控制权交接和完整结算。没有条件验证的项目应明确列出。
+
+已有独立游戏可直接按[接入手册](docs/integration.md)对接。只制作已有公共规则的客户端时，可按手册走静态包或外站审核流程。
+
+## 从试玩到发布
+
+在原 Issue 更新进展，给出可公开的试玩方式、版本、变更、素材授权和测试记录。游戏负责人在本项目的独立签名环境中签名，通过约定渠道交付 `dist/release.json`、`dist/release.sig` 和清单引用的 `dist/resources/` 文件。公钥通过受控渠道核验，私钥始终留在项目签名环境。
+
+平台维护者核对 ID 和公钥，复核规则、资源与兼容性，并在隔离实例验收。正式安装会激活该版本，需单独批准。详见[工程边界与发布权限](docs/boundaries.md)。
+
+## 参与平台开发
+
+从自己的分支提交小范围 PR，说明复现步骤、改动和测试结果。使用干净的本机环境运行 `npm ci`、`npm run build` 和 `npm test`。涉及协议时同步文档、SDK、工具包和测试，执行 `npm run contracts` 后检查差异。涉及浏览器缓存时使用安装了 Chrome 的隔离环境运行 `npm run test:resources`。请勿连接生产数据库或把个人配置提交到仓库。

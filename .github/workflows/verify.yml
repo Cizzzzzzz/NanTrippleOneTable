@@ -1,0 +1,36 @@
+name: Platform
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.0'
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+  game-starter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.0'
+      - name: Verify SDK and build an independent starter
+        run: |
+          kit=.agents/skills/nan-tabletop-integration
+          diff -ru sdk "$kit/assets/starter/sdk"
+          node "$kit/scripts/new-game.mjs" "$RUNNER_TEMP/my-table" my-table
+          cd "$RUNNER_TEMP/my-table"
+          npm ci
+          npm test
+          npm run build
+          node scripts/check.mjs . my-table release
