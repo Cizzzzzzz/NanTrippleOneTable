@@ -1,0 +1,80 @@
+import { readFileSync, readdirSync, mkdirSync, writeFileSync, lstatSync, realpathSync } from 'node:fs'
+import { resolve, dirname, join } from 'node:path'
+import { hash } from '../server/security.js'
+
+const out = resolve('output', 'production-' + (process.argv[2] ?? Date.now()))
+if (dirname(out) !== resolve('output')) throw Error('Invalid output path')
+mkdirSync('output', { recursive: true })
+mkdirSync(out)
+const checks = []
+function put(file, bytes) {
+  mkdirSync(dirname(join(out, file)), { recursive: true })
+  writeFileSync(join(out, file), bytes, { flag: 'wx' })
+  checks.push(hash(bytes) + '  ' + file)
+}
+function read(file) {
+  if (!lstatSync(file).isFile() || realpathSync(file) !== resolve(file))
+    throw Error('Expected a regular file: ' + file)
+  return readFileSync(file)
+}
+const files = [
+  'web/index.html',
+  'dist/app.js',
+  'dist/app.css',
+  'dist/icons.svg',
+  'sdk/client.js',
+  'sdk/client.d.ts',
+  'sdk/driver.d.ts',
+  'sdk/resources.js',
+  'sdk/resources.d.ts',
+  'sdk/resource-pack.mjs',
+  ...'app catalog db lobby matches operations packages preflight runtime schema security start sync'
+    .split(' ')
+    .map((x) => 'server/' + x + '.js'),
+  ...'discovery.json openapi.json game.schema.json resources.schema.json release.schema.json resources.md integration.md boundaries.md game-updates.md'
+    .split(' ')
+    .map((x) => 'docs/' + x),
+  'tools/admin.js',
+  'tools/delivery/channel.js',
+  'tools/delivery/updater.js',
+  'tools/delivery/run.js',
+  ...readdirSync('migrations')
+    .filter((x) => /^\d+\.sql$/.test(x))
+    .map((x) => 'migrations/' + x),
+  ...readdirSync('web/covers')
+    .filter((x) => x.endsWith('.webp'))
+    .map((x) => 'dist/covers/' + hash(read('web/covers/' + x)) + '.webp'),
+]
+for (const file of new Set(files)) put(file, read(file))
+// Only runtime dependencies. A clean npm ci in CI exercises this reduced lock file.
+const {
+  name,
+  version,
+  engines,
+  dependencies: { ws, zod },
+} = JSON.parse(read('package.json'))
+const pkg = { name, version, engines, dependencies: { ws, zod } }
+const lock = JSON.parse(read('package-lock.json'))
+const packages = { '': pkg }
+for (const id of Object.keys(pkg.dependencies)) {
+  const key = 'node_modules/' + id
+  const entry = lock.packages[key]
+  if (entry.version !== pkg.dependencies[id] || entry.dependencies || !entry.integrity)
+    throw Error('Review runtime lock ' + id)
+  packages[key] = entry
+}
+put(
+  'package.json',
+  JSON.stringify({
+    ...pkg,
+    type: 'module',
+    private: true,
+    scripts: { start: 'node server/start.js', platform: 'node tools/admin.js' },
+  }) + '\n',
+)
+put(
+  'package-lock.json',
+  JSON.stringify({ name, version, lockfileVersion: 3, requires: true, packages }) + '\n',
+)
+writeFileSync(join(out, 'SHA256SUMS'), checks.sort().join('\n') + '\n')
+console.log(out)

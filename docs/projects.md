@@ -30,7 +30,7 @@ git status --short -- .
 | 复用现有规则的静态文件，无 package.json | 目录根放 game.json、index.html、client.js 和可选 game.css，使用 static。 |
 | 复用现有规则的外站登记，无 package.json | game.json 包含固定 HTTPS entry，使用 external。外站构建自行完成，维护者还要检查指定版本能否嵌入。 |
 
-已有 npm 工程不能靠删除 package.json 跳过构建。静态或外站模式不允许上传自己的服务端规则。新包必须提升版本号，锁文件与清单保持一致。相同 ID 和版本的内容由发布端阻止覆盖。正式站不从 Git 自动取包。检查器不执行规则、不打开浏览器，完整联调见[验收](verification.md)。
+已有 npm 工程不能靠删除 package.json 跳过构建。静态或外站模式不允许上传自己的服务端规则。新包必须提升版本号，锁文件与清单保持一致。相同 ID 和版本的内容由发布端阻止覆盖。正式站每 6 小时拉取平台已签名的发布清单，按需下载已批准的产物。开发者可签名请求提前检查自己的游戏。检查器不执行规则、不打开浏览器，完整联调见[验收](verification.md)。
 
 ## 新增、交付和上线
 
@@ -43,4 +43,4 @@ git archive --format=zip --prefix=manila/ --output=../manila-source.zip HEAD:pro
 git archive --format=zip --prefix=nan-tabletop-integration/ --output=../skill.zip HEAD:.agents/skills/nan-tabletop-integration
 ```
 
-平台部署使用平台文件清单或排除 projects 的稀疏检出。平台启动不安装游戏依赖。签名发行物与 Git 提交分开管理。申请、暂存、维护、开放和回退遵守[发布规范](game-updates.md)，每次只操作获批的单个 ID。目录加入、合并或删除均不触发线上游戏变更。
+平台部署只允许使用[生产白名单包](delivery.md)。稀疏检出仅用于开发与 CI。平台启动不安装游戏依赖。签名发行物与 Git 提交分开管理。申请、暂存、维护、开放和回退遵守[发布规范](game-updates.md)，每次只操作获批的单个 ID。目录加入、合并或删除均不触发线上游戏变更。

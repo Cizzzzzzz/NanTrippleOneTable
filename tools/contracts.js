@@ -42,7 +42,11 @@ for (const [op, { summary, input, output, access, method }] of Object.entries(ap
       summary,
       tags: [op.includes('/') ? op.split('/')[0] : 'account'],
       'x-access': access,
-      security: access === 'public' ? [] : access === 'optional' ? [{ session: [] }, {}] : [{ session: [] }],
+      security: ['public', 'publisher'].includes(access)
+        ? []
+        : access === 'optional'
+          ? [{ session: [] }, {}]
+          : [{ session: [] }],
       ...(method === 'POST' ? { requestBody: { required: true, content: content(name + 'Request') } } : {}),
       responses: {
         200: { description: '成功', content: content(name + 'Response') },
@@ -91,6 +95,11 @@ output(
       updates: {
         format: 1,
         guide: '/game-updates.md',
+        sync: '/api/v1/games/sync',
+        signature: 'nan-sync-v1',
+        intervalHours: 6,
+        policy: 'when-idle',
+        enabled: false,
         status: '/api/v1/games/status',
         events: 'catalog',
         modes: ['online', 'draining', 'maintenance', 'offline'],

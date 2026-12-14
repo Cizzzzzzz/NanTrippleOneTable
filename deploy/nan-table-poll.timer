@@ -1,0 +1,11 @@
+[Unit]
+Description=Check signed game approvals every six hours
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00 Asia/Hong_Kong
+AccuracySec=5s
+Persistent=true
+Unit=nan-table-delivery@poll.service
+
+[Install]
+WantedBy=timers.target

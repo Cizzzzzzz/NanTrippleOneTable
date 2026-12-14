@@ -80,7 +80,33 @@ function checked(db, id, version) {
 }
 
 // One durable job per game. A request key is also the retry token for this exact transition.
-export function transition(
+export function transition(db, id, action, options) {
+  return db.transaction(() => change(db, id, action, options))
+}
+
+// Recheck bindings, revision and both transitions under one write lock.
+// No player can join between the idle check and cutover, even across processes.
+export function switchIdle(db, id, { version, revision, request, rollback = false }, committed) {
+  return db.transaction(() => {
+    const op = plan(db, id)
+    ensure(
+      op.revision === revision &&
+        (op.mode === 'online' || (op.mode === 'offline' && !op.current && revision === 0)),
+      'STALE_DEPLOYMENT',
+      '发布状态已变化',
+    )
+    ensure(!op.rooms && !op.matches, 'ROOMS_PENDING', '等待房间和对局全部空闲')
+    if (op.mode === 'online') {
+      change(db, id, 'maintain', { version, revision, request: request + '-hold' })
+      revision++
+    }
+    const result = change(db, id, rollback ? 'rollback' : 'promote', { version, revision, request })
+    committed?.(result)
+    return result
+  })
+}
+
+function change(
   db,
   id,
   action,
@@ -95,93 +121,91 @@ export function transition(
     '需要发布修订号和有效操作标识',
   )
   const input = { action, version, revision, seconds, notice, reviewed }
-  return db.transaction(() => {
-    const prior = db.one('SELECT details FROM deployment_events WHERE game=? AND request=?', id, request)
-    if (prior) {
-      const d = JSON.parse(prior.details)
-      ensure(JSON.stringify(input) === JSON.stringify(d.input), 'ID_REUSED', '重复的发布标识')
-      return d.result
+  const prior = db.one('SELECT details FROM deployment_events WHERE game=? AND request=?', id, request)
+  if (prior) {
+    const d = JSON.parse(prior.details)
+    ensure(JSON.stringify(input) === JSON.stringify(d.input), 'ID_REUSED', '重复的发布标识')
+    return d.result
+  }
+  const op = db.one('SELECT * FROM game_ops WHERE game=?', id)
+  ensure(!['promote', 'rollback'].includes(action) || version, 'INVALID', '需要目标版本号')
+  ensure(op && op.revision === revision, 'STALE_DEPLOYMENT', '发布状态已变化，请重新读取 plan')
+  const current = db.one('SELECT version FROM releases WHERE game=? AND active=1', id)?.version ?? null
+  ensure(action !== 'offline' || version === null, 'INVALID', '下架版本应指定 -')
+  if (
+    version &&
+    action !== 'offline' &&
+    version !== current &&
+    db.one('SELECT 1 FROM saves WHERE game=?', id)
+  ) {
+    const rows = db.all(
+      'SELECT version,compatibility FROM release_checks WHERE game=? AND (version=? OR exposed IS NOT NULL)',
+      id,
+      version,
+    )
+    const target = JSON.parse(rows.find((r) => r.version === version)?.compatibility ?? 'null')
+    const compatible =
+      target &&
+      rows.every((r) => r.compatibility && target.reads.includes(JSON.parse(r.compatibility).saveSchema))
+    ensure(compatible || reviewed, 'SAVE_REVIEW', '存档版本需先验证兼容或完成可逆迁移，确认后附 --reviewed')
+  }
+  if (action === 'maintain') {
+    ensure(
+      op.mode === 'online' &&
+        Number.isSafeInteger(seconds) &&
+        seconds >= 0 &&
+        seconds <= 86400 &&
+        notice.length <= 120,
+      'INVALID_TRANSITION',
+      '当前不能开始维护，倒计时范围 0 到 86400 秒',
+    )
+    if (version) checked(db, id, version)
+    db.run(
+      `UPDATE game_ops SET mode=?,deadline=?,notice=?,revision=revision+1,target=?,job=?,cleaned=0 WHERE game=?`,
+      seconds ? 'draining' : 'maintenance',
+      now + seconds * 1000,
+      notice,
+      version,
+      request,
+      id,
+    )
+  } else {
+    ensure(['promote', 'rollback', 'offline'].includes(action), 'INVALID', '无效发布操作')
+    ensure(
+      op.mode === 'maintenance' || (op.mode === 'offline' && action !== 'offline'),
+      'NEED_MAINTENANCE',
+      '请先维护，并等待旧房释放',
+    )
+    ensure(
+      !db.one('SELECT 1 FROM rooms WHERE game=? AND closed IS NULL', id) &&
+        !db.one('SELECT 1 FROM matches WHERE game=? AND ended IS NULL', id),
+      'ROOMS_PENDING',
+      '仍有房间或旧局等待释放',
+    )
+    if (action !== 'offline') {
+      const r = checked(db, id, version)
+      if (action === 'rollback') ensure(r.exposed !== null, 'NOT_RELEASED', '只能回退到曾经发布的版本')
+      else ensure(!op.target || op.target === version, 'TARGET_CHANGED', '与已批准的目标版本不符')
     }
-    const op = db.one('SELECT * FROM game_ops WHERE game=?', id)
-    ensure(!['promote', 'rollback'].includes(action) || version, 'INVALID', '需要目标版本号')
-    ensure(op && op.revision === revision, 'STALE_DEPLOYMENT', '发布状态已变化，请重新读取 plan')
-    const current = db.one('SELECT version FROM releases WHERE game=? AND active=1', id)?.version ?? null
-    ensure(action !== 'offline' || version === null, 'INVALID', '下架版本应指定 -')
-    if (
-      version &&
-      action !== 'offline' &&
-      version !== current &&
-      db.one('SELECT 1 FROM saves WHERE game=?', id)
-    ) {
-      const rows = db.all(
-        'SELECT version,compatibility FROM release_checks WHERE game=? AND (version=? OR exposed IS NOT NULL)',
+    db.run('UPDATE releases SET active=0 WHERE game=? AND active=1', id)
+    if (action !== 'offline') {
+      db.run('UPDATE releases SET active=1 WHERE game=? AND version=?', id, version)
+      db.run(
+        'UPDATE release_checks SET exposed=coalesce(exposed,?) WHERE game=? AND version=?',
+        now,
         id,
         version,
       )
-      const target = JSON.parse(rows.find((r) => r.version === version)?.compatibility ?? 'null')
-      const compatible =
-        target &&
-        rows.every((r) => r.compatibility && target.reads.includes(JSON.parse(r.compatibility).saveSchema))
-      ensure(compatible || reviewed, 'SAVE_REVIEW', '存档版本需先验证兼容或完成可逆迁移，确认后附 --reviewed')
     }
-    if (action === 'maintain') {
-      ensure(
-        op.mode === 'online' &&
-          Number.isSafeInteger(seconds) &&
-          seconds >= 0 &&
-          seconds <= 86400 &&
-          notice.length <= 120,
-        'INVALID_TRANSITION',
-        '当前不能开始维护，倒计时范围 0 到 86400 秒',
-      )
-      if (version) checked(db, id, version)
-      db.run(
-        `UPDATE game_ops SET mode=?,deadline=?,notice=?,revision=revision+1,target=?,job=?,cleaned=0 WHERE game=?`,
-        seconds ? 'draining' : 'maintenance',
-        now + seconds * 1000,
-        notice,
-        version,
-        request,
-        id,
-      )
-    } else {
-      ensure(['promote', 'rollback', 'offline'].includes(action), 'INVALID', '无效发布操作')
-      ensure(
-        op.mode === 'maintenance' || (op.mode === 'offline' && action !== 'offline'),
-        'NEED_MAINTENANCE',
-        '请先维护，并等待旧房释放',
-      )
-      ensure(
-        !db.one('SELECT 1 FROM rooms WHERE game=? AND closed IS NULL', id) &&
-          !db.one('SELECT 1 FROM matches WHERE game=? AND ended IS NULL', id),
-        'ROOMS_PENDING',
-        '仍有房间或旧局等待释放',
-      )
-      if (action !== 'offline') {
-        const r = checked(db, id, version)
-        if (action === 'rollback') ensure(r.exposed !== null, 'NOT_RELEASED', '只能回退到曾经发布的版本')
-        else ensure(!op.target || op.target === version, 'TARGET_CHANGED', '与已批准的目标版本不符')
-      }
-      db.run('UPDATE releases SET active=0 WHERE game=? AND active=1', id)
-      if (action !== 'offline') {
-        db.run('UPDATE releases SET active=1 WHERE game=? AND version=?', id, version)
-        db.run(
-          'UPDATE release_checks SET exposed=coalesce(exposed,?) WHERE game=? AND version=?',
-          now,
-          id,
-          version,
-        )
-      }
-      db.run(
-        "UPDATE game_ops SET mode=?,revision=revision+1,notice='',deadline=NULL,job=NULL,target=NULL WHERE game=?",
-        action === 'offline' ? 'offline' : 'online',
-        id,
-      )
-    }
-    const result = { game: id, request, revision: revision + 1, action, version }
-    record(db, id, action, { input, result, previous: current, job: op.job, cleaned: op.cleaned }, request)
-    return result
-  })
+    db.run(
+      "UPDATE game_ops SET mode=?,revision=revision+1,notice='',deadline=NULL,job=NULL,target=NULL WHERE game=?",
+      action === 'offline' ? 'offline' : 'online',
+      id,
+    )
+  }
+  const result = { game: id, request, revision: revision + 1, action, version }
+  record(db, id, action, { input, result, previous: current, job: op.job, cleaned: op.cleaned }, request)
+  return result
 }
 
 // Run in bounded, synchronous batches. Re-evaluate bindings inside the transaction.

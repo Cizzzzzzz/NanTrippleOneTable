@@ -6,6 +6,49 @@
     "description": "浏览器平台宿主使用同源会话。游戏前端通过 sdk/client.js 请求宿主。POST 必须携带匹配的 Origin。"
   },
   "paths": {
+    "/api/v1/games/sync": {
+      "post": {
+        "operationId": "games_sync",
+        "summary": "项目 Ed25519 签名请求检查已批准版本或读取上次任务，仅限本项目",
+        "tags": [
+          "games"
+        ],
+        "x-access": "publisher",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/games_syncRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/games_syncResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "请求失败，参见 error.code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/games/status": {
       "get": {
         "operationId": "games_status",
@@ -1965,6 +2008,88 @@
           "canAct",
           "data",
           "results"
+        ],
+        "additionalProperties": false
+      },
+      "games_syncRequest": {
+        "type": "object",
+        "properties": {
+          "gameId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,39}$"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "check",
+              "status"
+            ]
+          },
+          "issuedAt": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "signature": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9+/]{86}==$"
+          }
+        },
+        "required": [
+          "gameId",
+          "action",
+          "issuedAt",
+          "signature"
+        ],
+        "additionalProperties": false
+      },
+      "games_syncResponse": {
+        "type": "object",
+        "properties": {
+          "gameId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,39}$"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "gameId",
+          "pending",
+          "state",
+          "target",
+          "updated",
+          "detail"
         ],
         "additionalProperties": false
       },

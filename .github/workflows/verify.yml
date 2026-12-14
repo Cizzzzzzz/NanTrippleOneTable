@@ -1,7 +1,13 @@
 name: Platform
 on:
   push:
-    branches: ['**']
+    branches-ignore: ['nan-delivery']
+  workflow_dispatch:
+    inputs:
+      game:
+        description: 'Build one game candidate from main'
+        type: string
+        required: true
   pull_request:
 permissions:
   contents: read
@@ -23,6 +29,7 @@ jobs:
       - id: scope
         env:
           BEFORE: ${{ github.event.before }}
+          REQUEST_GAME: ${{ inputs.game }}
         run: node .github/changed-projects.mjs
   verify:
     needs: changes
@@ -42,6 +49,20 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Assemble and check runtime allowlist
+        run: |
+          npm run production -- ci
+          cd output/production-ci
+          sha256sum -c SHA256SUMS
+          npm ci --ignore-scripts --omit=dev
+          node --input-type=module -e "import './server/app.js';import './tools/delivery/updater.js'"
+          tar --exclude=node_modules -czf "$RUNNER_TEMP/platform.tgz" .
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: platform-${{ github.sha }}
+          path: ${{ runner.temp }}/platform.tgz
+          if-no-files-found: error
   game-starter:
     needs: changes
     if: needs.changes.outputs.platform == 'true'
@@ -83,6 +104,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /projects/${{ matrix.id }}/
+            /.github/candidate.mjs
             /.agents/skills/nan-tabletop-integration/scripts/check.mjs
       - uses: actions/setup-node@v4
         with:
@@ -96,6 +118,7 @@ jobs:
           mode=$(node -p "Object.hasOwn(require('./game.json'),'entry') ? 'external' : 'static'")
           node "$GITHUB_WORKSPACE/.agents/skills/nan-tabletop-integration/scripts/check.mjs" . "$GAME_ID" "$mode"
       - name: Build and check one unsigned game
+        id: candidate
         if: "!contains(fromJSON(needs.changes.outputs.web), matrix.id)"
         working-directory: projects/${{ matrix.id }}
         env:
@@ -108,3 +131,31 @@ jobs:
           options=()
           if [[ "$NEW_VERSION" == true ]]; then options+=(--require-compatibility); fi
           node "$GITHUB_WORKSPACE/.agents/skills/nan-tabletop-integration/scripts/check.mjs" . "$GAME_ID" release "${options[@]}"
+          node "$GITHUB_WORKSPACE/.github/candidate.mjs"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && !contains(fromJSON(needs.changes.outputs.web), matrix.id)
+        with:
+          name: candidate-${{ matrix.id }}-${{ github.sha }}-${{ steps.candidate.outputs.sha256 }}
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 30
+  gate:
+    needs: [changes, verify, game-starter, game]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks applicable to this change
+        env:
+          SCOPE: ${{ needs.changes.result }}
+          PLATFORM: ${{ needs.changes.outputs.platform }}
+          GAMES: ${{ needs.changes.outputs.games }}
+          CORE: ${{ needs.verify.result }}
+          STARTER: ${{ needs.game-starter.result }}
+          GAME: ${{ needs.game.result }}
+        run: |
+          test "$SCOPE" = success
+          if [[ "$PLATFORM" == true ]]; then
+            test "$CORE" = success
+            test "$STARTER" = success
+          fi
+          if [[ "$GAMES" != '[]' ]]; then test "$GAME" = success; fi

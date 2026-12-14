@@ -1,4 +1,5 @@
 import { advance } from './operations.js'
+import { publisherRequest } from './sync.js'
 import { resourceView, sendResource, route as resourceRoute, immutable } from '../sdk/resource-pack.mjs'
 import { createServer } from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
@@ -72,6 +73,7 @@ function fail(res, e) {
 }
 export function platform({
   path,
+  delivery = process.env.NAN_DELIVERY === '1',
   runtime,
   port = 4310,
   gamePort = 4311,
@@ -199,6 +201,7 @@ export function platform({
     if (pathname === '/.well-known/nan-platform.json')
       return json(res, 200, {
         ...discovery,
+        updates: { ...discovery.updates, enabled: delivery },
         drivers: templates(db).map(({ id, min, max }) => ({
           id,
           minPlayers: min,
@@ -217,6 +220,12 @@ export function platform({
     const ip = req.socket.remoteAddress
     const mutation = req.method === 'POST'
     if (mutation) ensure(req.headers.origin === origin, 'BAD_ORIGIN', '页面来源不匹配', 403)
+    if (spec.access === 'publisher') {
+      ensure(delivery, 'SYNC_DISABLED', '本站未配置更新服务', 503)
+      limit('publisher:' + ip, 60)
+      const input = spec.input.parse(await readBody(req, 1024))
+      return json(res, 200, spec.output.parse(publisherRequest(db, origin, input)))
+    }
     if (!['public', 'optional'].includes(spec.access))
       ensure(principal(db, key), 'UNAUTHORIZED', '请先登录', 401)
     limit('network:' + ip, 6000)

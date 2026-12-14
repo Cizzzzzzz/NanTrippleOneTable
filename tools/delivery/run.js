@@ -1,0 +1,89 @@
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { openStore } from '../../server/db.js'
+import { ensure } from '../../server/security.js'
+import { readChannel, branch, repository } from './channel.js'
+import { synchronize, due } from './updater.js'
+const { NAN_DB, NAN_ORIGIN, NAN_GAME_ORIGIN, NAN_APPROVAL_KEY, NAN_CERT_QUEUE } = process.env
+const mode = process.argv[2]
+ensure(
+  NAN_DB &&
+    NAN_ORIGIN?.startsWith('https://') &&
+    NAN_GAME_ORIGIN?.startsWith('https://') &&
+    NAN_APPROVAL_KEY &&
+    ['poll', 'queue'].includes(mode),
+  'INVALID',
+  'Missing delivery settings',
+)
+async function get(url, limit = 1048576) {
+  try {
+    const res = await fetch(url, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(30000),
+      headers: { 'user-agent': 'nan-table-updater', 'cache-control': 'no-cache' },
+    })
+    if (!res.ok) throw Error('HTTP ' + res.status)
+    let n = 0
+    const out = []
+    for await (const chunk of res.body) {
+      n += chunk.length
+      if (n > limit) throw Error('Oversized body')
+      out.push(chunk)
+    }
+    return Buffer.concat(out)
+  } catch (e) {
+    console.error(new URL(url).hostname, e.message)
+    throw Object.assign(Error('Download failed'), { code: 'NETWORK' })
+  }
+}
+async function healthy(id, version, bundleId) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const status = JSON.parse(await get(NAN_ORIGIN + '/api/v1/games/status'))
+      ensure(
+        status.games.some((g) => g.id === id && g.game.version === version && g.mode === 'online'),
+        'BAD_STATUS',
+        'Unexpected version',
+      )
+      const contract = JSON.parse(await get(NAN_ORIGIN + '/contracts/' + id + '/' + version + '.json'))
+      if (!contract.view || !contract.action) throw Error('Contract')
+      if (bundleId) {
+        const url = new URL(NAN_GAME_ORIGIN)
+        url.hostname = bundleId + '.' + url.hostname
+        for (const file of ['/index.html', '/client.js'])
+          if (!(await get(url.origin + file)).length) throw Error('Empty client')
+      }
+      return true
+    } catch {
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 2000))
+    }
+  }
+  return false
+}
+function certificate(g) {
+  const token = Buffer.from(g.certificate, 'base64').toString('base64url')
+  const path = join(NAN_CERT_QUEUE, [g.bundleId, g.expires, token].join('.'))
+  if (!existsSync(path)) writeFileSync(path, '', { flag: 'wx' })
+}
+const db = openStore(NAN_DB)
+try {
+  const only = mode === 'queue' ? due(db) : null
+  if (!only || only.size) {
+    const head = JSON.parse(
+      await get('https://api.github.com/repos/' + repository + '/git/ref/heads/' + branch),
+    ).object.sha
+    ensure(/^[a-f0-9]{40}$/.test(head), 'BAD_HEAD', 'Expected commit')
+    const root = 'https://raw.githubusercontent.com/' + repository + '/' + head + '/'
+    const snapshot = readChannel(await get(root + 'index.json'), readFileSync(NAN_APPROVAL_KEY), NAN_ORIGIN)
+    const result = await synchronize(
+      db,
+      snapshot,
+      { healthy, certificate: NAN_CERT_QUEUE ? certificate : null, download: (sha, n) => get(root + sha, n) },
+      only,
+    )
+    console.log(mode, head, result)
+    if (result.failures) process.exitCode = 1
+  }
+} finally {
+  db.db.close()
+}

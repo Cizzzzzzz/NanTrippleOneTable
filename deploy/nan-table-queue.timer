@@ -1,0 +1,11 @@
+[Unit]
+Description=Process local signed game check requests and pending jobs
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=3s
+Unit=nan-table-delivery@queue.service
+
+[Install]
+WantedBy=timers.target

@@ -2,6 +2,25 @@
 
 适用于平台迁移 005 及以上。每条发布命令只处理一个 gameId。所有游戏共用同一套流程。正常游戏更新不需要构建或重启大厅、修改平台路由、重载所有规则、停数据库或升级其他项目。公共协议、数据库结构和平台代码升级单独评审。
 
+## 开发者主动同步
+
+迁移 006 增加签名游戏的自动交付。先从目标大厅 `/.well-known/nan-platform.json` 读取 `updates.enabled`、`sync`、`signature`、`intervalHours` 和 `policy`。未启用时使用下方手工流程。普通网页提交和外站继续走独立审核。单游戏 PR 合入 main 产生未签名候选，源码合并不授权上线。审批前必须验证真实对局、素材、脚本和存档。签名包及所有公开资源会进入同一公开仓库的 nan-delivery 分支，不可包含秘密。
+
+从成功的 Platform 运行下载本游戏的 candidate 压缩包。核对名称中的 ID、提交 SHA 和 release.json 的 SHA-256。解压到本项目独立交付目录，检查 candidate.json 和内容。只在自己的可信签名环境使用 Skill 自带脚本，替换下方示例值。不要在运行未知构建脚本的机器上使用私钥。
+
+```sh
+node "$KIT/scripts/sync.mjs" sign my-game "$PROJECT_KEY" "$CANDIDATE"
+# 审核完成、平台签发批准后，可提前请求单游戏检查
+node "$KIT/scripts/sync.mjs" check my-game "$PROJECT_KEY" https://play.example.com
+node "$KIT/scripts/sync.mjs" status my-game "$PROJECT_KEY" https://play.example.com
+```
+
+请求 `POST /api/v1/games/sync`，Content-Type 为 application/json，Origin 与大厅规范来源一致。正文严格为 `{gameId,action,issuedAt,signature}`。action 取 check 或 status。对 `JSON.stringify(["nan-sync-v1",origin,gameId,action,issuedAt])` 的 UTF-8 字节做 Ed25519 签名，使用标准 Base64。issuedAt 是毫秒时间戳，允许时钟差 120 秒。check 必须晚于上次时间戳且每个项目每分钟限一次。签名错误 403，重放 409，限速 429，未配置 503。无需账号 Cookie。不能指定 URL、版本、生产命令或跳过审批。
+
+响应包含 gameId、pending、state、target、updated、detail。pending 仅表示请求尚未消费，status 不触发下载。队列约每分钟消费，定时全量检查在香港时间 00、06、12、18 时执行。current 为基线一致，staging 为暂存中，certificate 为等待版本证书，waiting 为等待空闲，checking 为切换后检查，online 为成功，retry 为待重试，rolled-back 为已回退，manual 请联系维护者。正式可玩版本始终查 games/status。授权有效期 7 天，到期未切换需重新批准。
+
+自动流程仅在绑定房间和未结束对局都为零时切换。以下倒计时和释放说明适用于维护者明确授权的手工维护。自动流程不会替你清退玩家。
+
 ## 玩家会遇到什么
 
 | 阶段 | 大厅与准入 | 旧局及好友房 |

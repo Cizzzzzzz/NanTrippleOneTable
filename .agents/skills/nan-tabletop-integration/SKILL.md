@@ -25,6 +25,8 @@ description: 在独立游戏工程中接入 NanTrippleOne（南桌游社）平�
 
 ## 每次新增或升级
 
+检查 discovery.updates.enabled。启用时，main 上的单游戏 CI 仅生成候选。按 [签名和同步步骤](references/updates.md) 核实提交和摘要，使用本项目授权密钥签署 CI 精确字节。平台另行批准，服务器每 6 小时检查。需要主动同步时只可使用本 Skill 的 scripts/sync.mjs check 或 status 处理自己的游戏。禁止把密钥传入 CI、网页或聊天，禁止操作发布分支和生产服务。
+
 先读[单游戏更新清单](references/updates.md)。按 discovery.updates 和 releaseSchema 确认目标平台能力。在本工程声明 compatibility 并验证旧存档和回退，变更版本号，重新构建签名，记录摘要、影响和恢复方案。维护截止、回房、开放和版本切换由宿主处理。禁止游戏接管维护、修改平台或跨项目发版。候选暂存和审核通过均不代表已开放。
 
 ## 验收和交付

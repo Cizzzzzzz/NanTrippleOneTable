@@ -18,6 +18,8 @@
 
 ## 单款游戏更新
 
+正式站每 6 小时检查平台签名的 [nan-delivery 清单](https://github.com/infinityyf/NanTrippleOneTable/tree/nan-delivery)。已有绑定房间或未结束对局时自动等待。开发者用项目密钥签名请求立即检查自己的游戏。参阅 [CI 与审批](docs/delivery.md)、[签名与主动同步](docs/game-updates.md#开发者主动同步)。平台独立交付运行包，生产机器不检出源码。
+
 [发布、维护和回退手册](docs/game-updates.md) 适用于所有游戏。审核通过后先暂存，预检成功再开放。升级只维护目标游戏，截止时玩家回原好友房，其他游戏继续运行。大厅自动刷新，无需改动平台工程。机器入口 `/.well-known/nan-platform.json` 的 updates 提供状态接口和事件约定。
 
 ## 一起做游戏

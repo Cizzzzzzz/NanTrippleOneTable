@@ -12,6 +12,11 @@
   "updates": {
     "format": 1,
     "guide": "/game-updates.md",
+    "sync": "/api/v1/games/sync",
+    "signature": "nan-sync-v1",
+    "intervalHours": 6,
+    "policy": "when-idle",
+    "enabled": false,
     "status": "/api/v1/games/status",
     "events": "catalog",
     "modes": [

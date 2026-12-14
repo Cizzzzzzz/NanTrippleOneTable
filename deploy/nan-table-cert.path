@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for signed game certificate tickets
+
+[Path]
+DirectoryNotEmpty=/var/lib/nan-table-delivery/requests
+Unit=nan-table-cert.service
+
+[Install]
+WantedBy=multi-user.target

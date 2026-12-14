@@ -22,6 +22,13 @@ for (const name of paths) {
 if (pr && ids.size && (platform || ids.size > 1)) {
   throw Error('每个游戏 PR 只能改动一个 projects/<gameId>/ 目录。请拆分平台和其他游戏的变更。')
 }
+if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+  const id = process.env.REQUEST_GAME
+  if (!/^[a-z][a-z0-9-]{1,39}$/.test(id) || process.env.GITHUB_REF !== 'refs/heads/main') throw Error('Only one main candidate')
+  platform = false
+  ids.clear()
+  ids.add(id)
+}
 const games = [...ids].sort()
 const strict = []
 const web = []

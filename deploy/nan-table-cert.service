@@ -1,0 +1,15 @@
+[Unit]
+Description=Validate platform ticket and provision one game version origin
+After=network-online.target nginx.service
+StartLimitIntervalSec=3600
+StartLimitBurst=12
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/nan-table/site.env
+ExecStart=/opt/nan-table/runtime/bin/node /etc/nan-table/certificate.mjs
+TimeoutStartSec=5min
+UMask=0022
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true

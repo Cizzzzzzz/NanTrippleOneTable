@@ -1,0 +1,171 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { generateKeyPairSync, sign } from 'node:crypto'
+import { join } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { openStore } from '../server/db.js'
+import { platform } from '../server/app.js'
+import { bind, packet } from '../server/packages.js'
+import { hash } from '../server/security.js'
+import { plan } from '../server/operations.js'
+import { verifyRelease } from '../server/preflight.js'
+import { readChannel, bundle } from '../tools/delivery/channel.js'
+import { due, synchronize } from '../tools/delivery/updater.js'
+const origin = 'https://test.invalid'
+const pair = () => generateKeyPairSync('ed25519')
+const sig = (key, bytes) => sign(null, Buffer.from(bytes), key.privateKey).toString('base64')
+const add = (db, id, key) => bind(db, id, key.publicKey.export({ format: 'pem', type: 'spki' }))
+const ops = pair(),
+  keys = { alpha: pair(), beta: pair() }
+function database(t) {
+  const tmp = mkdtempSync(join(tmpdir(), 'nan-delivery-'))
+  const db = openStore(join(tmp, 'db'))
+  for (const id in keys) add(db, id, keys[id])
+  t.after(() => {
+    db.db.close()
+    rmSync(tmp, { recursive: true, force: true })
+  })
+  return db
+}
+function snapshot(games, generation = games[0].generation, key = ops) {
+  const payload = JSON.stringify({ format: 'nan-delivery-v1', generation, games, origin })
+  return readChannel(JSON.stringify({ payload, signature: sig(key, payload) }), ops.publicKey, origin)
+}
+const media = Buffer.from('image')
+function candidate(id, generation, previous = null, revision = 0) {
+  const version = generation + '.0.0'
+  const data = packet.parse({
+    format: 1,
+    manifest: { id, version, name: id, description: 'test', genre: 'tools', driver: id, sdk: 1 },
+    files: { 'index.html': '<html><head></head></html>', 'client.js': 'void 0' },
+    contract: { min: 1, max: 1, view: {}, action: {} },
+    worker: 'console.log(JSON.stringify({views:[{},{}],state:{},out:{}}))',
+    compatibility: { saveSchema: 1, reads: [1] },
+    resources: {
+      format: 1,
+      entries: [{ path: 'boot/cover.webp', bytes: media.length, sha256: hash(media) }],
+    },
+  })
+  const bytes = Buffer.from(JSON.stringify(data))
+  const signature = sig(keys[id], bytes)
+  const target = {
+    id,
+    generation,
+    previous,
+    version,
+    revision,
+    policy: 'when-idle',
+    commit: 'a'.repeat(40),
+    bundleId: bundle(data),
+    sha256: hash(bytes),
+    signature,
+    certificate: signature,
+    expires: Date.now() + 60000,
+  }
+  return { target, bytes }
+}
+function harness(...items) {
+  const files = new Map([[hash(media), media], ...items.map((x) => [x.target.sha256, x.bytes])])
+  const downloads = []
+  return {
+    downloads,
+    verify: (db, id, version) => verifyRelease(db, id, version, { gameOrigin: 'http://localhost:14984' }),
+    healthy: async () => true,
+    download: async (key) => {
+      downloads.push(key)
+      return files.get(key)
+    },
+  }
+}
+test('签名清单、增量资源、空闲切换、重复检查和跨游戏隔离', async (t) => {
+  const db = database(t)
+  const a = candidate('alpha', 1),
+    b = candidate('beta', 2),
+    next = candidate('alpha', 3, '1.0.0', 1)
+  const io = harness(a, b, next)
+  const snap = snapshot([a.target, b.target], 2)
+  assert.equal((await synchronize(db, snap, io)).failures, 0)
+  const keep = plan(db, 'beta')
+  db.run("INSERT INTO users VALUES('u','user','p','n',0,1)")
+  db.run("INSERT INTO rooms VALUES('r','c','u','alpha','1.0.0',1,1,NULL)")
+  const change = snapshot([next.target, b.target], 3)
+  await synchronize(db, change, io, new Set(['alpha']))
+  assert.equal(plan(db, 'alpha').current, '1.0.0')
+  assert.equal(due(db, Date.now() + 65000).size, 0)
+  db.run('UPDATE rooms SET closed=2')
+  assert.deepEqual([...due(db, Date.now() + 65000)], ['alpha'])
+  const race = {
+    ...io,
+    healthy: async () => {
+      db.run('UPDATE rooms SET closed=NULL')
+      return true
+    },
+  }
+  await synchronize(db, change, race)
+  assert.equal(plan(db, 'alpha').current, '1.0.0')
+  db.run('UPDATE rooms SET closed=2')
+  await synchronize(db, change, io)
+  assert.equal(plan(db, 'alpha').current, '3.0.0')
+  assert.equal(plan(db, 'alpha').revision, 3)
+  assert.deepEqual(plan(db, 'beta'), keep)
+  assert.equal(io.downloads.filter((x) => x === hash(media)).length, 2)
+  const total = io.downloads.length
+  await synchronize(db, change, io)
+  assert.equal(io.downloads.length, total)
+  await assert.rejects(synchronize(db, snap, io), { code: 'OLD_INDEX' })
+  assert.throws(() => snapshot([a.target], 1, keys.alpha), { code: 'BAD_APPROVAL' })
+})
+test('错误签名、过期、重复代次、站点检查失败和安全回退', async (t) => {
+  const db = database(t)
+  const a = candidate('alpha', 1),
+    b = candidate('alpha', 2, '1.0.0', 1)
+  const io = harness(a, b)
+  await synchronize(db, snapshot([a.target]), io)
+  const bad = snapshot([{ ...b.target, signature: sig(keys.beta, b.bytes) }])
+  assert.equal((await synchronize(db, bad, io)).failures, 1)
+  await assert.rejects(synchronize(db, snapshot([b.target]), io), { code: 'OLD_INDEX' })
+  await synchronize(db, snapshot([{ ...b.target, generation: 3, expires: 1 }]), io)
+  assert.equal(plan(db, 'alpha').releases.length, 1)
+  const change = snapshot([{ ...b.target, generation: 4 }])
+  await synchronize(db, change, { ...io, healthy: async () => false })
+  assert.equal(plan(db, 'alpha').revision, 1)
+  await synchronize(db, change, { ...io, healthy: async (_, v) => v === '1.0.0' })
+  assert.equal(plan(db, 'alpha').current, '1.0.0')
+  assert.equal(plan(db, 'alpha').revision, 5)
+  assert.equal(db.one('SELECT state FROM delivery_jobs').state, 'rolled-back')
+  await synchronize(db, change, io)
+  assert.equal(plan(db, 'alpha').revision, 5)
+})
+test('开发者同步接口按站点、游戏和操作验签，拒绝伪造与重放，只唤醒单项目', async (t) => {
+  const app = platform({ path: ':memory:', port: 14983, gamePort: 14984, delivery: true })
+  for (const id in keys) add(app.db, id, keys[id])
+  await app.start()
+  t.after(() => app.close())
+  const post = (id, action, issuedAt, key = keys.alpha) =>
+    fetch(app.origin + '/api/v1/games/sync', {
+      method: 'POST',
+      headers: { origin: app.origin, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        gameId: id,
+        issuedAt,
+        action,
+        signature: sig(key, JSON.stringify(['nan-sync-v1', app.origin, id, action, issuedAt])),
+      }),
+    })
+  const at = Date.now()
+  assert.equal((await post('beta', 'check', at)).status, 403)
+  assert.equal((await post('alpha', 'check', at - 121000)).status, 403)
+  assert.equal((await post('alpha', 'check', at)).status, 200)
+  assert.equal((await post('alpha', 'check', at)).status, 409)
+  assert.equal((await post('alpha', 'check', at + 1)).status, 429)
+  assert.equal((await (await post('alpha', 'status', at)).json()).pending, true)
+  assert.deepEqual([...due(app.db)], ['alpha'])
+  const baseline = snapshot([
+    { id: 'beta', policy: 'observe', version: '1.0.0', digest: '0'.repeat(64), generation: 1 },
+  ])
+  await synchronize(app.db, baseline, {}, due(app.db))
+  assert.equal(due(app.db).size, 0)
+  assert.equal((await (await post('alpha', 'status', at)).json()).detail, 'NO_APPROVAL')
+  assert.equal(app.db.one("SELECT * FROM delivery_jobs WHERE game='beta'"), undefined)
+})

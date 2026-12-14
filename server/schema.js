@@ -121,6 +121,24 @@ const statusItem = obj({
   notice: str,
 })
 export const api = {
+  'games/sync': spec(
+    '项目 Ed25519 签名请求检查已批准版本或读取上次任务，仅限本项目',
+    obj({
+      gameId,
+      action: z.enum(['check', 'status']),
+      issuedAt: int.positive(),
+      signature: str.regex(/^[A-Za-z0-9+/]{86}==$/),
+    }),
+    obj({
+      gameId,
+      pending: bool,
+      state: str,
+      target: version.nullable(),
+      updated: int.nullable(),
+      detail: str,
+    }),
+    'publisher',
+  ),
   'games/status': spec(
     '已发布游戏的运行状态与维护截止时间',
     obj({}),

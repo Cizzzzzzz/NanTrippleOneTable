@@ -1,5 +1,20 @@
 # 单款游戏更新交付清单
 
+## CI 签名与主动检查
+
+平台支持 updates.enabled 且 signature 为 nan-sync-v1 时，单游戏 PR 合入 main 后，从成功的 Platform 工作流取 `candidate-<id>-<commit>-<sha256>`。核实授权 ID、候选提交、游戏版本、release.json 的 SHA-256 以及资源。只在已授权的独立签名环境操作，在本工程隔离目录解压。禁止执行下载包内脚本。先完成下方验收。
+
+```sh
+node "$KIT/scripts/sync.mjs" sign my-game "$PROJECT_KEY" "$CANDIDATE"
+# 将该候选、签名和测试证据交平台维护者审核。批准后可选
+node "$KIT/scripts/sync.mjs" check my-game "$PROJECT_KEY" https://play.example.com
+node "$KIT/scripts/sync.mjs" status my-game "$PROJECT_KEY" https://play.example.com
+```
+
+KIT 是本 Skill 目录。替换 ID、私钥路径、候选目录和目标大厅。签名原件不允许重写。平台定时检查为香港时间每日 0、6、12、18 点。check 只请求提前检查自己的已批准版本，一分钟限一次。pending 表示排队，waiting 表示仍有房间或对局。遇到 manual、rolled-back 或 7 天审批过期，向维护者报告。无权访问私钥时交付给签名负责人。静态网页、外站或未启用的大厅仍按审核渠道交付。
+
+## 交付与验收
+
 1. 确认获授权的唯一游戏 ID、项目目录与目标大厅。读取 `/.well-known/nan-platform.json` 中的 updates、releaseSchema、resources。通过 updates.status 检查线上版本。未列出可能是首次交付、候选或下架，不代表 ID 可占用。离线时说明未核验的能力，不凭猜测更改平台。
 2. 网站仓库只提交 `projects/<gameId>/` 内的变更。只更新自己的代码、资源、game.json、package.json 与锁文件。每个改包都给新版本。候选也不可覆盖。独立站使用永久版本路径，保留上个入口。大厅封面可选 `boot/cover.webp`，所有媒体均为公开资源。
 3. 对支持 updates.format=1 的签名工程，在 release.json 顶层附 `"compatibility":{"saveSchema":1,"reads":[1],"notes":""}`。saveSchema 为写入的正整数，reads 包含自己和已实测能读取的格式，最多 32 项。notes 可省略，最多 500 字符。模板读取 compatibility.json。旧平台未声明支持时先确认格式，禁止修改已签名文件。网页模板及外站按原清单提交，另附兼容说明。
