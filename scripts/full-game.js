@@ -23,7 +23,14 @@ try{
     if(i===6)await page.screenshot({path:dir+'/in-play.png',animations:'disabled'})
     const action=await playTurn(page)
     moves.push(action)
-    await turn.filter({hasText:/等待行动|选择来访人物|本桌已结算|正在同步/}).waitFor()
+    await turn.filter({hasText:/等待行动|选择来访人物|本桌已结算/}).waitFor()
+    if(action==='purchase'){
+      const bonuses=await f.locator('.self .balance b').allTextContents()
+      assert.equal(bonuses.length,6)
+      assert.equal(bonuses[5],'')
+      assert.ok(bonuses.every(s=>s===''||/^\+[1-9]\d*$/.test(s)))
+      assert.equal(bonuses.reduce((sum,s)=>sum+Number(s),0),moves.filter(m=>m==='purchase').length)
+    }
   }
   await f.locator('.win').waitFor()
   const summary=await f.locator('.summary-round').innerText()

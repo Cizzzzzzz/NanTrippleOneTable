@@ -1,7 +1,7 @@
 {
   "id": "gem-ateliers",
   "name": "宝石牌桌",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "driver": "gem-ateliers-v3",
   "sdk": 1,
   "theme": "cards",

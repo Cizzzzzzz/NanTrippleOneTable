@@ -4,7 +4,7 @@ import {connect} from './sdk/client.js'
 import {session} from './ui.js'
 import {draw,describe,my,local,resourceURL} from './board.js'
 import {panel} from './panels.js'
-import {blank,total,invoice,position,pickProblem,returnCount,reserveGift,goldToken} from './model.js'
+import {titles,blank,total,invoice,position,pickProblem,returnCount,reserveGift,goldToken} from './model.js'
 
 const $=q=>document.querySelector(q)
 const root=$('#table'),dialog=$('dialog'),toast=$('output')
@@ -68,7 +68,20 @@ function flight(node,from,to,delay=0){
     left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px',
     opacity,transform:'translate('+dx+'px,'+dy+'px) rotate('+r+'deg) scale('+k+')'
   }))
-  copy.animate(frames,{duration:570,delay,easing:'cubic-bezier(.24,.65,.3,1)',fill:'both'}).finished.finally(()=>copy.remove())
+  copy.animate(frames,{duration:570,delay,easing:'cubic-bezier(.24,.65,.3,1)',fill:'both'}).finished.then(()=>copy.remove(),()=>copy.remove())
+}
+// A receipt can redraw the same turn several times. Keep one arrival time per purchase.
+let award
+function showAward(){
+  if(!award)return
+  const delay=award.at-performance.now()
+  if(delay < -680){award=null;return}
+  const cell=root.querySelector(award.selector)
+  const number=cell?.querySelector('.gain>span')
+  if(!number||!cell.offsetWidth)return
+  number.dataset.from=award.from?'+'+award.from:''
+  cell.style.setProperty('--arrival',delay+'ms')
+  cell.classList.add('earned')
 }
 function updateEffects(prev,v){
   if(!prev||prev.matchId!==v.matchId||prev.me.id!==v.me.id||prev.me.seat!==v.me.seat||prev.window+1!==v.window)return ()=>{}
@@ -83,7 +96,14 @@ function updateEffects(prev,v){
     const actor=$('#table [data-seat="'+e.seat+'"]')
     const own=e.seat===v.me.seat
     const reserve=['reserve','draw'].includes(e.type)
-    const target=own&&reserve?[...root.querySelectorAll('.slots .mini')].at(-1):actor
+    const card=e.type==='purchase'&&v.data.players.find(p=>p.seat===e.seat)?.stock.find(c=>c.id===e.source)
+    const column=card&&'[data-seat="'+e.seat+'"] [data-bal="'+card.color+'"]'
+    const stone=column&&root.querySelector(column+' .stone')
+    const target=own&&reserve?[...root.querySelectorAll('.slots .mini')].at(-1):stone?.offsetWidth?stone:actor
+    if(stone?.offsetWidth&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      const from=prev.data.players.find(p=>p.seat===e.seat)?.discount[card.color]
+      award={selector:column,from,at:performance.now()+(before?.width?440:0)}
+    }
     const to=target?.getBoundingClientRect()
     const showing=own&&e.type==='draw'&&reveal(prev,v,before,to)
     if(!showing&&source)flight(source,before,to)
@@ -105,7 +125,7 @@ function updateEffects(prev,v){
     })
     if(own){
       const paid=describe(e.delta.map(x=>Math.min(0,x))),got=describe(e.delta.map(x=>Math.max(0,x)))
-      const text={purchase:'购入 '+e.name+' · +'+e.points+' 声望'+(paid?' · 支付 '+paid:''),
+      const text={purchase:'购入 '+e.name+(card?' · 永久'+titles[card.color]+' +1':'')+(e.points?' · +'+e.points+' 声望':'')+(paid?' · 支付 '+paid:''),
         claim:'领取 '+e.name+' · +'+e.points+' 声望',reserve:'已预留 '+e.name,draw:'暗抽 '+v.data.hand.at(-1)?.name,
         collect:[got?'获得 '+got:'',paid?'退回 '+paid:''].filter(Boolean).join(' · ')}
       if(text[e.type])message(text[e.type]+(reserve&&got?' · 获得 '+got:'')+(auto?' · '+recent.name+' 来访 +'+recent.points:''))
@@ -117,6 +137,7 @@ function render(next){
   state=next
   if(!v)return
   const changed=!prev||prev.window!==v.window||prev.status!==v.status||prev.matchId!==v.matchId||prev.me.id!==v.me.id||prev.me.seat!==v.me.seat
+  if(changed)award=null
   if(changed||!next.mine){
     if(changed||!next.online||!v.canAct)document.querySelectorAll('.reveal').forEach(n=>n.remove())
     if(prev&&(prev.me.id!==v.me.id||prev.me.seat!==v.me.seat||prev.matchId!==v.matchId)){
@@ -136,6 +157,7 @@ function render(next){
     if(focus&&!dialog.open)root.querySelector('[data-op="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true})
     stamp=key
     animate()
+    showAward()
   }
   if(changed&&v.status!=='active')show('result')
   else if(next.mine&&v.data.choice.length&&(!prev?.data.choice.length||!prev||!dialog.open&&changed))show('choose')

@@ -117,8 +117,22 @@ aside>.bar>span{font-size:12px}
 .namebox small{font-size:12px}.active .namebox small{color:#ebcd94}.points{font:600 26px Georgia;gap:6px;margin-left:auto}.points .i{font-size:15px}
 .ledger{display:grid;grid-template-columns:auto repeat(6,1fr);gap:2px;align-items:center;justify-items:center}
 .ledger>span{display:grid;text-align:center;gap:6px}
-.ledger small{font-size:11px;line-height:20px}.balance>span{display:flex;align-items:center;font:600 15px Georgia;gap:2px}
-.balance .stone{width:18px;height:20px}.balance b{color:#8b7f6c;font:600 15px/20px Georgia}.balance .gain{color:#f2d299}
+.ledger small{font-size:11px;line-height:20px}.legend small:last-child{color:#ffda8e}
+.balance{position:relative;justify-items:center}
+.balance>span{display:flex;align-items:center;justify-content:center;color:#fff;font:600 15px/1.1 system-ui;gap:2px;font-variant-numeric:tabular-nums}
+.balance .stone{width:18px;height:20px}
+.balance b{height:1lh;overflow:hidden;font:700 14px/20px system-ui;font-variant-numeric:tabular-nums}
+.balance .gain{min-width:1.95em;padding-inline:2px;color:#ffda86;background:#eeb54b1c;border-radius:5px;box-shadow:inset 0 0 0 1px #efc66532}
+.gain>span{display:block;position:relative}
+@media(prefers-reduced-motion:no-preference){
+ .earned .stone{animation:gem-pop .46s var(--arrival) ease-out}
+ .earned .gain>span{animation:gain-roll .32s var(--arrival) ease-out backwards}
+ .earned .gain>span::before{content:attr(data-from);position:absolute;inset:-100% 0 auto}
+ .earned::after{content:"+1";position:absolute;bottom:100%;inset-inline:0;white-space:nowrap;pointer-events:none;opacity:0;z-index:2;font:700 15px/20px system-ui;color:#ffe497;background:#33220df5;border:1px solid #c79449;border-radius:7px;box-shadow:0 2px 8px #0006;animation:gain-rise .68s var(--arrival) ease-out}
+ @keyframes gem-pop{0%{transform:scale(1)}35%{transform:scale(1.32);filter:drop-shadow(0 0 5px #ffd579) brightness(1.5)}100%{transform:scale(1)}}
+ @keyframes gain-roll{from{transform:translateY(100%)}to{transform:translateY(0)}}
+ @keyframes gain-rise{0%{opacity:0;transform:translateY(8px) scale(.8)}25%,62%{opacity:1}100%{opacity:0;transform:translateY(-12px)}}
+}
 .hand .bar h2{font-size:16px}.hand small .i{width:13px}
 .slots{display:flex;gap:7px;margin-top:10px}
 .slots button{min-width:0;flex:1;height:clamp(58px,9vh,94px);background:#0d0c0860;border:1px dashed #a58e6577;border-radius:7px;color:#bfab86;overflow:hidden}
@@ -192,7 +206,7 @@ dialog .actions{margin-top:20px}dialog .actions button{flex:1;min-height:43px}
  .player{flex:1;padding:9px;background:#1b1712d9;gap:6px}.avatar{width:35px}.points{font-size:22px;gap:5px}.points .i{font-size:13px}
  .nick strong{font-size:13px}.namebox small{font-size:11px}
  .legend{display:none!important}.ledger{grid-template-columns:repeat(6,minmax(0,1fr));gap:1px}.balance .stone{width:15px;height:16px}.balance>span{font-size:14px}
- .balance b{line-height:14px}.ledger>span{gap:4px}
+ .balance b{font-size:12px;line-height:15px}.ledger>span{gap:4px}
  .count-4 .balance>span{flex-direction:column}.count-4 .avatar{width:27px}.count-4 .namebox small{font-size:10px}
  .hand{display:flex;align-items:center;gap:16px;background:#19160ed9;border-radius:9px;border:1px solid var(--line);padding:10px 14px}.hand .bar{gap:6px}
  .slots{flex:1;margin:0}.slots button{height:52px}
@@ -213,11 +227,13 @@ dialog .actions{margin-top:20px}dialog .actions button{flex:1;min-height:43px}
  .count-2 .roster{grid-template-columns:1fr 1fr}.count-3 .roster:has(.self){grid-template-columns:1fr 1fr}
  .count-4 .roster:not(:has(.self)){grid-template-columns:repeat(2,1fr)}
  .player{padding:6px 8px;border-radius:8px;display:flex}.player:not(.self) .ledger,.namebox small{display:none}
+ .balance.c5 .stone{margin-right:2px}
+ output{bottom:calc(68px + env(safe-area-inset-bottom));font-size:12px;max-width:94%;padding:7px 10px;text-align:center;text-wrap:balance}
  .player.self{grid-column:1/-1;order:-1;gap:10px;padding:6px 9px}
  .count-2 .roster:has(.self){grid-template-columns:1fr}.count-2 .player:not(.self){padding-block:3px}
  .player .person-row{flex:1;gap:6px}.self .person-row{max-width:36%}.avatar,.count-4 .avatar{width:24px}.self .avatar{width:30px}
  .points{font-size:17px;gap:2px}.points .i{font-size:10px}.nick{gap:3px}.nick strong{font-size:12px}
- .ledger{flex:1;border-left:1px solid #99816569;padding-left:4px}.balance>span,.count-4 .balance>span{font-size:13px;gap:1px;flex-direction:row}.balance b{font-size:11px}.ledger>span{gap:1px}
+ .ledger{flex:1;border-left:1px solid #99816569;padding-left:4px}.balance>span,.count-4 .balance>span{font-size:13px;gap:1px;flex-direction:row}.balance b{font-size:12px}.ledger>span{gap:1px}
  .felt{padding-block:15px 16px;gap:11px;border-radius:13px;box-shadow:inset 0 0 0 3px #0d251c,inset 0 0 0 4px #a98a53,inset 0 0 20px #0006}
  .felt:before{inset:7px;border-radius:9px}.corner{width:16px;height:16px}
  .patrons h2{display:none}.person{height:55px;gap:5px;padding:3px;border-radius:6px}.people-cards{gap:6px}.canvas{width:37%}.patron-info{margin-right:3%}
@@ -246,7 +262,7 @@ dialog .actions{margin-top:20px}dialog .actions button{flex:1;min-height:43px}
  .trade button{width:31px}.trade>div>span{gap:2px}.context>div{max-width:42vw}
 }
 @media(max-width:360px){
- .sigil,.bar h2 .i,.avatar+.namebox em,.points .i{display:none}.round{left:41%}.balance>span{font-size:11px}.balance .stone{width:12px}
+ .sigil,.bar h2 .i,.avatar+.namebox em,.points .i{display:none}.round{left:41%}.balance>span,.count-4 .balance>span{font-size:12px}.balance .stone{width:12px}.balance b{font-size:11px}.self .person-row{max-width:33%}
  .need .quantity{font-size:10px}.person .canvas{width:29%}.market .painting-text{font-size:11px}.market .quantity{font-size:11px}.market .cost{gap:1%}
  .toolbar .actions button{padding-inline:5px}.context>div{font-size:10px}
 }

@@ -8,8 +8,8 @@ function info(v,u){
   const p=v.data.players.find(a=>a.seat===u.seat)
   return `<div class="bio">${avatar(u)}<div><h3>${safe(u.name)}</h3><small>${u.seat?u.seat+' 号席':'旁观'} · 头像编号 ${u.avatar}</small></div></div>
     <p class="identifier">局内 ID　<code>${safe(u.id)}</code></p>`+(p?
-    wrap(line('声望',p.score)+line('持有',amount(p.wallet,'无'))+line('永久减免',amount(p.discount,'无'))+line('预留',p.held+' 张'))+
-    '<h3>收藏 · '+(p.stock.length+p.portraits.length)+'</h3><div class="assets">'+
+    wrap(line('声望',p.score)+line('持有筹码',amount(p.wallet,'无'))+line('永久宝石',amount(p.discount,'无','+'))+line('预留',p.held+' 张'))+
+    '<p><small>白字是手中筹码。金色 +N 是永久宝石，每次购牌可少付 N 枚同色筹码。</small></p><h3>收藏 · '+(p.stock.length+p.portraits.length)+'</h3><div class="assets">'+
     [...p.stock,...p.portraits].map(c=>`<span>${art(c.art,'',c.id)}${c.name} +${c.points}</span>`).join('')+'</div>':'')
 }
 function history(v){
@@ -25,8 +25,8 @@ function instructions(){
   <p><b>取筹</b>　取三种颜色各一枚。若不足三色，每种可用颜色各取一枚。也可从至少有四枚的同色堆取两枚。点选或拖动，点击已选项可撤销。</p>
   <p><b>预留和黄金</b>　预留一张明牌，或从任一牌堆暗抽并预留。有黄金时自动拿一枚。每人最多预留三张，预留后只能自己购买。</p>
   <p><b>持有上限</b>　含黄金在内最多十枚。超额时选择退回多出的数量，可退刚拿的筹码。确认前不改变牌桌。</p>
-  <p><b>购买</b>　先减去已购牌的同色减免，再支付筹码。黄金可代替任意颜色。每张购入的牌提供一份同色永久减免。</p>
-  <p><b>人物</b>　行动后自动检查永久减免。满足多人时选择其中一位，不额外占用回合。</p>
+  <p><b>购买</b>　每买一张牌，永久宝石 +1。玩家栏白字是手中筹码，金色 +N 表示每次购牌少付 N 枚同色筹码。黄金可代替任意颜色。</p>
+  <p><b>人物</b>　行动后自动检查永久宝石。满足多人时选择其中一位，不额外占用回合。</p>
   <p><b>计分</b>　有人达到 15 分后，所有玩家打完相同回合数。声望最高者获胜，同分时已购发展牌少者优先，仍相同则并列。</p></div>`+group(row('close','知道了',false,true))
 }
 export function panel(s,o){
@@ -42,7 +42,7 @@ export function panel(s,o){
     const q=p&&invoice(p,c,o.gold)
     title=stored?'预留牌':'发展牌 · '+shops[c.pack]
     html=`<div class="inspect">${card(c,p,true)}<div><h3>${c.name}</h3>
-      <p>${ico('crown')} +${c.points} 声望</p><p>永久减免 ${gem(c.color)} 1</p>
+      <p>${ico('crown')} +${c.points} 声望</p><p>永久宝石 ${gem(c.color)} +1</p>
       <small>${stored?'仅你可购买':'购入后从同堆补牌'}</small></div></div>`
     if(p){
       const deficit=total(q.required)-p.wallet[5]
@@ -60,8 +60,8 @@ export function panel(s,o){
     if(!c)return ''
     const ok=p&&d.choice.includes(c.art)
     title='人物牌'
-    html=`<div class="inspect"><div class="panel-art">${local?art(c.art):ico('crown')}</div><div><h3>${c.name}</h3><p>${ico('crown')} +${c.points} 声望</p><small>领取时不消耗减免</small></div></div>`+
-      wrap(line('所需减免',amount(c.need))+(p?line('还缺',amount(c.need.map((n,i)=>Math.max(0,n-p.discount[i])),'已满足')):''))+
+    html=`<div class="inspect"><div class="panel-art">${local?art(c.art):ico('crown')}</div><div><h3>${c.name}</h3><p>${ico('crown')} +${c.points} 声望</p><small>领取时不消耗永久宝石</small></div></div>`+
+      wrap(line('所需永久宝石',amount(c.need))+(p?line('还缺',amount(c.need.map((n,i)=>Math.max(0,n-p.discount[i])),'已满足')):''))+
       group(row('close','关闭')+(s.mine&&ok?row('claim:'+arg,'选择此人',false,true):'<small>行动后自动检查条件</small>'))
   }else if(key==='deck'){
     title='暗抽 · '+shops[arg]

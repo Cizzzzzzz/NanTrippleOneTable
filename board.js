@@ -25,7 +25,7 @@ export function picturePath(id,key){
 export const art=(id,cls='',key,tier)=>image(picturePath(id,key),cls,tier)
 const {gems:files,chips,avatars:portraitMap}=mapping
 export const gem=i=>`<span class="stone c${i}" role="img" title="${titles[i]}" aria-label="${titles[i]}">${local?image('pieces/'+files[i]):ico(i===5?'coins':'gem')}</span>`
-export const amount=(values,empty='无需支付')=>values.some(Boolean)?values.map((n,i)=>n?`<span class="quantity">${gem(i)}${Math.abs(n)}</span>`:'').join(''):empty
+export const amount=(values,empty='无需支付',prefix='')=>values.some(Boolean)?values.map((n,i)=>n?`<span class="quantity">${gem(i)}${prefix}${Math.abs(n)}</span>`:'').join(''):empty
 export const pad=n=>String(n).padStart(2,'0')
 export const my=v=>v.data.players.find(p=>p.seat===v.me.seat)
 export const describe=arr=>arr.map((n,i)=>n?titles[i]+' × '+Math.abs(n):'').filter(Boolean).join('、')
@@ -38,7 +38,7 @@ export function card(c,p,large=false){
   if(!c)return '<div class="depleted">已售出</div>'
   const tag=large?'div':'button'
   const ready=p&&invoice(p,c).valid
-  return `<${tag} class="painting c${c.color} ${ready?'afford':''}" ${large?'':'data-op="card:'+c.id+'"'} data-card="${c.id}" aria-label="${c.name}，${c.points}分，减免${titles[c.color]}，费用${describe(c.price)}">
+  return `<${tag} class="painting c${c.color} ${ready?'afford':''}" ${large?'':'data-op="card:'+c.id+'"'} data-card="${c.id}" aria-label="${c.name}，${c.points}分，永久${titles[c.color]}加一，费用${describe(c.price)}">
     ${art(c.art,'scene',c.id)}<span class="film"></span><span class="bonus">${gem(c.color)}</span>
     <span class="painting-text"><b>${c.name}</b><span>${ico('crown')}${c.points}</span></span>
     <span class="cost">${amount(c.price)}</span>
@@ -85,6 +85,14 @@ function bank(d,p,mine,take){
     }).join('')}</div>
   </section>`
 }
+function balance(p,n,i){
+  const bonus=p.discount[i]??0
+  const label=titles[i]+'筹码 '+n+(bonus?'，永久宝石 +'+bonus:'')
+  return `<span class="balance c${i}" data-bal="${i}" role="img" aria-label="${label}" title="${label}">
+    <span class="held-count">${gem(i)}${n}</span>
+    <b${bonus?' class="gain"':''}>${bonus?'<span>+'+bonus+'</span>':''}</b>
+  </span>`
+}
 function player(v,p){
   const u=identity(v,p.seat)
   if(!u)return ''
@@ -95,8 +103,8 @@ function player(v,p){
     <span class="namebox"><span class="nick"><strong>${safe(u.name)}</strong>${self?'<em>我</em>':''}</span>
     <small>${p.seat} 号席 · ${active?'行动中':'预留 '+p.held+' 张'}</small></span>
     <span class="points">${ico('crown')}${p.score}</span></span>
-    <span class="ledger"><span class="legend"><small>持有</small><small>减免</small></span>
-    ${p.wallet.map((n,i)=>`<span class="balance c${i}" data-bal="${i}"><span>${gem(i)}${n}</span><b class="${p.discount[i]?'gain':''}">${p.discount[i]?('−'+p.discount[i]):'·'}</b></span>`).join('')}</span>
+    <span class="ledger"><span class="legend"><small>筹码</small><small>永久</small></span>
+    ${p.wallet.map((n,i)=>balance(p,n,i)).join('')}</span>
   </button>`
 }
 function hand(v){
