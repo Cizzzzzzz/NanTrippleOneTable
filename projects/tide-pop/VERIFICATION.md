@@ -5,8 +5,14 @@
 ## 1.1.3 封面更新
 
 - 本版新增 [boot/cover.webp](resources/boot/cover.webp)，1080 × 491，201856 字节。图像 SHA-256 为 `1b25ef7027dc6284baf3d57edfedf2aab43aaff64ceeddf6be38669bb3cce78a`。随清单交付一个哈希命名的 WebP 文件。
-- 发布包 583855 字节，SHA-256 为 `undefined`。与已验签的 1.1.2 对比，仅版本号和资源清单变化。前端、规则、动作与视图契约、存档兼容声明均相同。
+- 发布包 583855 字节，SHA-256 为 `7bbbff249a5ac103044ba7ef7f610d66444667510c786ba3101ee357a3995ecf`。与已验签的 1.1.2 对比，仅版本号和资源清单变化。前端、规则、动作与视图契约、存档兼容声明均相同。
 - 21 项测试、36 次独立规则进程调用、资源摘要与严格接入检查通过。更新沿用原项目签名身份。旧版保持可回退。
+
+### 1.1.3 上线验收
+
+- 只导出 [1.1.3 对应目录](https://github.com/infinityyf/NanTrippleOneTable/tree/991ea5852ccb082043f0ccbd4495a9fccc2a1cd9/projects/tide-pop) 重建，发布包与送审字节一致。[单游戏 CI](https://github.com/infinityyf/NanTrippleOneTable/actions/runs/49297433275) 通过。隔离数据库内通过 1.1.2 升级、回退与再次开放。两组 Chrome 会话实测创建和邀请、入座准备、双人对战、断线刷新、身份恢复和返回房间。30 个动作响应中有 4 次决策窗口冲突，双端共 8 次 input 成功。仍须在多地区和高负载下评估操作延迟。
+- 正式站切换前本游戏无绑定房间和活动对局。切换期间 24 次健康采样全部成功，平台进程号保持不变，其余七款游戏目录记录一致。线上封面与签名清单摘要一致，HTML 预载、脚本、样式、宿主来源与[1.1.3 契约](https://table.2b81adad.nip.io/contracts/tide-pop/1.1.3.json)核对通过。
+- 正式大厅用 1380 和 390 像素宽视口验收。两者均加载专属封面、显示 1–4 人且入口可用。没有使用正式账号开测试局。当前状态请查[大厅目录](https://table.2b81adad.nip.io/api/v1/games/status)。
 
 ## 1.1.2 首发制品
 
@@ -18,7 +24,7 @@
 | 交付文件 | dist/release.json，583700 字节，format 1，签名独立保存 |
 | SHA-256 | fe959f63bdd4db824a0234374d2e1916739532cc22ddc0efdb51d3ba496eee6a |
 
-网站工程位置为 `projects/tide-pop/`。本包不使用媒体清单。目标大厅的协议、资源能力和维护流程按 `/.well-known/nan-platform.json` 核对，正式开放状态查 `/api/v1/games/status`。本表记录首次上架候选包，发布状态以目标大厅的游戏目录为准。1.1.1 曾用于隔离升级演练，首发使用 1.1.2。
+网站工程位置为 `projects/tide-pop/`。首发版本未携带媒体清单，1.1.3 起随包提供大厅封面。目标大厅的协议、资源能力和维护流程按 `/.well-known/nan-platform.json` 核对，正式开放状态查 `/api/v1/games/status`。本表记录首次上架候选包，发布状态以目标大厅的游戏目录为准。1.1.1 曾用于隔离升级演练，首发使用 1.1.2。
 
 ## 可复现检查
 
