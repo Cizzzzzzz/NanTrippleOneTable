@@ -1,6 +1,6 @@
 # 潮汐泡泡战
 
-原创像素水弹混战，游戏工程 `tide-pop`，版本 `1.1.2`，驱动 `tide-pop-v1`。源码在网站仓库的 `projects/tide-pop/` 维护。在[南桌游社](https://table.2b81adad.nip.io/)选择「潮汐泡泡战」，从好友房邀请、入座、准备后由房主开局，首位玩家选图并开始对战。正式可用状态以[大厅游戏目录](https://table.2b81adad.nip.io/api/v1/games/status)为准。工程自带 SDK v1、自定义规则、局内客户端、模拟宿主和独立测试。
+原创像素水弹混战，游戏工程 `tide-pop`，版本 `1.1.3`，驱动 `tide-pop-v1`。源码在网站仓库的 `projects/tide-pop/` 维护。在[南桌游社](https://table.2b81adad.nip.io/)选择「潮汐泡泡战」，从好友房邀请、入座、准备后由房主开局，首位玩家选图并开始对战。正式可用状态以[大厅游戏目录](https://table.2b81adad.nip.io/api/v1/games/status)为准。工程自带 SDK v1、自定义规则、局内客户端、模拟宿主和独立测试。
 
 ## 试玩
 
@@ -39,7 +39,7 @@ npm run test:release
 npm start
 ```
 
-`dist/release.json` 是 format 1 未签名安装包，含三份前端文件、独立 ESM 规则和 JSON Schema。像素图案均用代码绘制，音效由 Web Audio 合成，无外部素材、资源包或额外联网依赖。预览服务、测试身份、ws 包和邀请页面宿主不进入网站规则进程。签名只覆盖审核后的精确字节。发布时交付 release.json 与 release.sig，由维护者预检后开放。compatibility.json 声明个人存档格式 1，当前不写入个人存档。
+`dist/release.json` 是 format 1 未签名安装包，含三份前端文件、独立 ESM 规则和 JSON Schema。局内像素图案用代码绘制，音效由 Web Audio 合成。[大厅封面](resources/boot/cover.webp)采用签名资源清单分发，交付时一并提供 `dist/resources/`。见[封面制作记录](COVER.md)。预览服务、测试身份、ws 包和邀请页面宿主不进入网站规则进程。签名只覆盖审核后的精确字节。发布时交付 release.json 与 release.sig，由维护者预检后开放。compatibility.json 声明个人存档格式 1，当前不写入个人存档。
 
 ## 平台接入
 
