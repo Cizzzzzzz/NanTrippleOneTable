@@ -1,0 +1,14 @@
+node_modules/
+.npm-cache/
+output/
+dist/
+*.pem
+*.key
+.env
+.env.*
+*.pfx
+*.sig
+*.sqlite*
+*.db
+*.log
+art-sources/*.zip
