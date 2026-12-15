@@ -1925,6 +1925,18 @@
               "additionalProperties": false
             }
           },
+          "hostSeat": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -1977,6 +1989,7 @@
           "window",
           "me",
           "players",
+          "hostSeat",
           "status",
           "canAct",
           "data",
@@ -4035,6 +4048,18 @@
               "additionalProperties": false
             }
           },
+          "hostSeat": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -4087,6 +4112,7 @@
           "window",
           "me",
           "players",
+          "hostSeat",
           "status",
           "canAct",
           "data",
