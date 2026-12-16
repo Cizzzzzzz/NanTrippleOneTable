@@ -45,22 +45,27 @@ export function scopes(base, head) {
   }
   const fileCount = (rows.length - 1) / 2
   const ids = [...byId.keys()].sort()
+  const signedIds = ids.filter((id) => str('ls-tree', head, '--', 'projects/' + id + '/package.json'))
   const games = ids.map((id) => {
     const root = 'projects/' + id + '/'
     const read = (sha, path) => JSON.parse(str('show', sha + ':' + root + path))
     const before = str('ls-tree', base, '--', root + 'game.json') ? read(base, 'game.json') : null
-    return { id, changes: byId.get(id), before, read, base, head, fileCount, platform, ids }
+    return { id, changes: byId.get(id), before, read, base, head, fileCount, platform, ids, signedIds }
   })
   return { games, platform, fileCount }
 }
 
 // The approval and merge apply to the whole PR. Never approve a subset.
-export function reviewable(change, pr) {
-  return !change.platform && change.games.length > 0 && change.fileCount === pr.changed_files
+export function reviewable(change, pr, trusted = false) {
+  return (
+    (trusted || (!change.platform && change.games.length > 0)) &&
+    change.fileCount > 0 &&
+    change.fileCount === pr.changed_files
+  )
 }
-export async function requestBuild(games) {
+export async function requestBuild(games, platform = false) {
   const game = games.map((s) => s.id).join(',')
-  await api('actions/workflows/verify.yml/dispatches', 'POST', { ref: 'main', inputs: { game } })
+  await api('actions/workflows/verify.yml/dispatches', 'POST', { ref: 'main', inputs: { game, platform } })
 }
 const withoutVersion = (x) => {
   const item = structuredClone(x)
@@ -128,6 +133,23 @@ export function highRisk(s) {
     JSON.parse(str('show', s.base + ':.agents/skills/nan-tabletop-integration/assets/starter/' + file)),
   )
 }
+// GitHub returns reviews in chronological order. Comments do not replace votes.
+export function effectiveReviews(reviews) {
+  const last = new Map()
+  for (const r of reviews)
+    if (['CHANGES_REQUESTED', 'APPROVED', 'DISMISSED'].includes(r.state)) last.set(r.user.id, r)
+  return [...last.values()]
+}
+
+export function reviewBlocked(reviews, head) {
+  return (
+    reviews.length >= 100 ||
+    effectiveReviews(reviews).some(
+      (r) => r.state === 'CHANGES_REQUESTED' || (r.state === 'DISMISSED' && r.commit_id === head),
+    )
+  )
+}
+
 export function decide(pr, reviews, permissions, ownerOnly, allowBot = false) {
   if (
     pr.draft ||
@@ -136,11 +158,9 @@ export function decide(pr, reviews, permissions, ownerOnly, allowBot = false) {
     reviews.length >= 100
   )
     return null
-  const last = new Map()
-  for (const r of reviews)
-    if (['CHANGES_REQUESTED', 'APPROVED', 'DISMISSED'].includes(r.state)) last.set(r.user.id, r)
-  if ([...last.values()].some((r) => r.state === 'CHANGES_REQUESTED')) return null
-  for (const r of last.values()) {
+  const last = effectiveReviews(reviews)
+  if (last.some((r) => r.state === 'CHANGES_REQUESTED')) return null
+  for (const r of last) {
     const u = r.user
     if (r.state !== 'APPROVED' || r.commit_id !== pr.head.sha || u.id === pr.user.id) continue
     if (
@@ -190,7 +210,7 @@ export async function resolveApproval({ pr, s, reviews, permissions, auto, candi
   // An ordinary member review cannot authorize new capabilities, even for a trusted author.
   const added = candidate && requiresOwner(capabilities(candidate.contract), capabilities(candidate.prior))
   const ordinary = decide(pr, reviews, permissions, restricted || added, auto)
-  if (ordinary || !candidate || restricted || !standardRelease(s)) return ordinary
+  if (ordinary || !candidate || !standardRelease(s)) return ordinary
   // Only the Actions approval can unlock the proof path. Ignore unrelated member approvals.
   if (decide(pr, reviews, new Map(), false, true) !== actionsBot) return null
   const review = reviews.findLast(
