@@ -20,6 +20,7 @@ export function Play({ matchId }) {
   const [view, setView] = useState(),
     [enabled, setEnabled] = useState(false),
     [config, setConfig] = useState(),
+    [logCfg, setLogCfg] = useState({ logLevel: 'warn', infoGames: [] }),
     [retry, setRetry] = useState(false),
     [status, setStatus] = useState('正在恢复对局…'),
     [notice, setNotice] = useState(''),
@@ -202,17 +203,37 @@ export function Play({ matchId }) {
         if (explicit) throw e
       }
     }
-    async function configure(delay = 500) {
+    let hasConfig = false
+    function applyLogConfig(cfg) {
+      const nextLevel = cfg?.logLevel === 'info' ? 'info' : 'warn'
+      const nextGames = Array.isArray(cfg?.infoGames) ? cfg.infoGames : []
+      setLogCfg((prev) =>
+        prev.logLevel === nextLevel &&
+        prev.infoGames.length === nextGames.length &&
+        prev.infoGames.every((g, i) => g === nextGames[i])
+          ? prev
+          : { logLevel: nextLevel, infoGames: nextGames },
+      )
+    }
+    async function configure(delay = 500, background = false) {
       try {
-        const config = await fetchData('/config.json', (res) => {
+        const cfg = await fetchData('/config.json', (res) => {
           if (!res.ok) throw Error()
           return res.json()
         })
         if (closed) return
-        setEnabled(!!config.voice)
-        setConfig(config)
+        hasConfig = true
+        setEnabled(!!cfg.voice)
+        setConfig((prev) =>
+          prev?.gameOrigin === cfg.gameOrigin &&
+          prev?.bundlePrefix === cfg.bundlePrefix &&
+          prev?.voice === cfg.voice
+            ? prev
+            : cfg,
+        )
+        applyLogConfig(cfg)
       } catch {
-        if (!closed) {
+        if (!closed && !background && !hasConfig) {
           setStatus('正在重新连接游戏服务…')
           retryConfig = setTimeout(() => configure(Math.min(delay * 2, 8000)), delay)
         }
@@ -227,6 +248,7 @@ export function Play({ matchId }) {
         }
         if(e?.type==='resume'){
           recoveryAbort?.abort?.()
+          configure(500, true)
           // A healthy push channel still needs one authoritative catch-up:
           // a frozen tab might have missed the last round or a seat takeover.
           e=undefined
@@ -264,6 +286,7 @@ export function Play({ matchId }) {
       (value) => {
         if (value) {
           checkMode = true
+          configure(500, true)
           // The first sync negotiates push; wait for it on reconnect too.
         } else {
           watched = undefined
@@ -276,9 +299,13 @@ export function Play({ matchId }) {
     )
     configure()
     refresh.current()
+    const configTimer = setInterval(() => {
+      if (!document.hidden && navigator.onLine) configure(500, true)
+    }, 30000)
     return () => {
       closed = true
       clearTimeout(retryConfig)
+      clearInterval(configTimer)
       clearTimeout(fallback.current)
       for (const id of pending.keys()) finish(id)
       stop()
@@ -301,6 +328,11 @@ export function Play({ matchId }) {
   const safe = src && new URL(src).origin !== location.origin
   const latest = useRef()
   latest.current = view
+  const remoteLevel =
+    logCfg.logLevel === 'info' || (view?.gameId && logCfg.infoGames.includes(view.gameId)) ? 'info' : 'warn'
+  const remoteLevelRef = useRef(remoteLevel)
+  remoteLevelRef.current = remoteLevel
+  const logWindow = useRef([])
   useEffect(() => {
     if (!safe) return
     const origin = new URL(src).origin
@@ -311,7 +343,19 @@ export function Play({ matchId }) {
       setStatus('仍在等待游戏响应，可以继续等待或重试。')
       setRetry(true)
     }, 30000)
-    const timeout = setTimeout(() => setStatus('游戏长时间未响应，请检查网络或返回房间。'), 60000)
+    const timeout = setTimeout(() => {
+      setStatus('游戏长时间未响应，请检查网络或返回房间。')
+      call(
+        'logs/client',
+        {
+          source: 'host',
+          matchId,
+          route: '/play',
+          entries: [{ level: 'warn', kind: 'sdk', code: 'IFRAME_TIMEOUT', message: '游戏页面握手超时' }],
+        },
+        { keepalive: true },
+      ).catch(() => {})
+    }, 60000)
     function clearLoading() {
       clearTimeout(slow)
       clearTimeout(wait)
@@ -334,6 +378,7 @@ export function Play({ matchId }) {
       port.current = link
       e.source.postMessage({ type: 'nan.connect', sdk: 1 }, origin, [channel.port2])
       link.postMessage({ type: 'view', view: latest.current })
+      link.postMessage({ type: 'logConfig', config: { remoteLevel: remoteLevelRef.current } })
       link.postMessage({
         type: 'status',
         online: navigator.onLine && (subscribed.current || !latest.current.game.realtime),
@@ -342,6 +387,44 @@ export function Play({ matchId }) {
       link.onmessage = async ({ data }) => {
         if (!data || typeof data.id !== 'string' || link !== port.current) return
         const { id, method, body } = data
+        if (method === 'log') {
+          const now = Date.now()
+          const hits = logWindow.current.filter((t) => now - t < 60000)
+          if (hits.length >= 15 || !body || typeof body !== 'object') {
+            logWindow.current = hits
+            return link.postMessage({ type: 'reply', id, result: { ok: false } })
+          }
+          const level = ['info', 'warn', 'error'].includes(body.level) ? body.level : 'error'
+          if (level === 'info' && remoteLevelRef.current !== 'info')
+            return link.postMessage({ type: 'reply', id, result: { ok: false } })
+          hits.push(now)
+          logWindow.current = hits
+          const kind = ['error', 'unhandledrejection', 'sdk', 'network', 'render', 'custom'].includes(body.kind)
+            ? body.kind
+            : 'custom'
+          const message = String(body.message || 'Client log').trim().slice(0, 300)
+          const entry = {
+            level,
+            kind,
+            message: message || 'Client log',
+            ...(typeof body.event === 'string' && /^[a-zA-Z0-9_.-]{1,48}$/.test(body.event)
+              ? { event: body.event }
+              : {}),
+            ...(typeof body.code === 'string' && /^[A-Z0-9_.-]{1,48}$/.test(body.code)
+              ? { code: body.code }
+              : {}),
+            ...(typeof body.stack === 'string' && body.stack ? { stack: body.stack.slice(0, 1500) } : {}),
+            ...(body.detail && typeof body.detail === 'object' ? { detail: body.detail } : {}),
+          }
+          call('logs/client', { source: 'game', matchId, route: '/play', entries: [entry] }, { keepalive: true })
+            .then(() => {
+              if (link === port.current) link.postMessage({ type: 'reply', id, result: { ok: true } })
+            })
+            .catch(() => {
+              if (link === port.current) link.postMessage({ type: 'reply', id, result: { ok: false } })
+            })
+          return
+        }
         if(method==='openPlayer'||method==='getAvatar'){
           const seat=body?.seat
           const player=latest.current?.players.find(p=>p.seat===seat&&!p.bot)
@@ -403,6 +486,9 @@ export function Play({ matchId }) {
   useEffect(() => {
     port.current?.postMessage({ type: 'status', online })
   }, [online])
+  useEffect(() => {
+    port.current?.postMessage({ type: 'logConfig', config: { remoteLevel } })
+  }, [remoteLevel])
   return (
     <main class="play">
       <header>
